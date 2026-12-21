@@ -1,0 +1,124 @@
+name: My Todo APK build
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['data/**']
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Ensure Android SDK 35
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK missing}}"
+          [[ -f "$sdk/platforms/android-35/android.jar" ]] || "$sdk/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35"
+      - name: Verify My Kit installed version update contract
+        run: python3 vendor/mykit/scripts/check_update_version_contract.py --updater vendor/mykit/mykit/src/main/java/com/z2846852/mykit/UpdateManager.kt --host app/src/main/java/com/z2846852/mysoul/MainActivity.kt
+      - name: Build and verify fixed-signer APK
+        env:
+          MYTODO_KEYSTORE_B64: ${{ secrets.MYTODO_KEYSTORE_B64 }}
+          MYTODO_KEY_PASSWORD: ${{ secrets.MYTODO_KEY_PASSWORD }}
+          MYTODO_SIGNER_SHA256: ${{ vars.MYTODO_SIGNER_SHA256 }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set +x
+          set -euo pipefail
+          umask 077
+          [[ "$GH_REPO" == 'z2846852/mytodo' ]]
+          expected="$(tr '[:upper:]' '[:lower:]' <<< "$MYTODO_SIGNER_SHA256" | tr -d '[:space:]')"
+          [[ -n "$MYTODO_KEYSTORE_B64" && -n "$MYTODO_KEY_PASSWORD" && "$expected" =~ ^[0-9a-f]{64}$ ]] || {
+            echo "::error::Configure the persistent, independent My Todo signer and certificate fingerprint. No unsigned or debug APK will be published."
+            exit 1
+          }
+          export MYTODO_KEYSTORE="$(mktemp "$RUNNER_TEMP/mytodo-signing.XXXXXXXX.p12")"
+          trap 'rm -f -- "$MYTODO_KEYSTORE"' EXIT
+          printf '%s' "$MYTODO_KEYSTORE_B64" | base64 -d > "$MYTODO_KEYSTORE"
+          unset MYTODO_KEYSTORE_B64
+          key_fingerprint="$(keytool -exportcert -storetype PKCS12 -keystore "$MYTODO_KEYSTORE" -storepass:env MYTODO_KEY_PASSWORD -alias mytodo | sha256sum | cut -d ' ' -f 1)"
+          [[ "$key_fingerprint" == "$expected" ]] || { echo 'My Todo signing certificate mismatch'; exit 1; }
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK missing}}"
+          tools="$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          apk_fingerprint() {
+            LC_ALL=C "$tools/apksigner" verify --print-certs "$1" | awk -F': ' '/^Signer #[0-9]+ certificate SHA-256 digest: / {print $2}'
+          }
+          released_tags="$(gh release list --repo "$GH_REPO" --limit 200 --json tagName,isDraft --jq '.[] | select(.isDraft == false).tagName')"
+          latest="$(printf '%s\n' "$released_tags" | grep -E '^v0\.1\.[0-9]+$' | sort -V | tail -1 || true)"
+          if [[ -n "$latest" ]]; then
+            [[ "$GITHUB_RUN_NUMBER" -gt "${latest##*.}" ]] || { echo 'Non-monotonic version'; exit 1; }
+            prior="$RUNNER_TEMP/previous-mytodo"
+            mkdir -p "$prior"
+            gh release download "$latest" --repo "$GH_REPO" --pattern MyTodo-release.apk --dir "$prior"
+            [[ "$(apk_fingerprint "$prior/MyTodo-release.apk")" == "$expected" ]] || { echo 'Published My Todo signer differs'; exit 1; }
+          fi
+          unset GH_TOKEN
+          gradle :app:assembleRelease --no-daemon "-PtodoVersion=$GITHUB_RUN_NUMBER"
+          unset MYTODO_KEY_PASSWORD
+          cp app/build/outputs/apk/release/app-release.apk MyTodo-release.apk
+          [[ "$(apk_fingerprint MyTodo-release.apk)" == "$expected" ]]
+          badging="$("$tools/aapt" dump badging MyTodo-release.apk)"
+          grep -Fq "package: name='com.z2846852.mytodo' versionCode='$GITHUB_RUN_NUMBER' versionName='0.1.$GITHUB_RUN_NUMBER'" <<< "$badging"
+          grep -Fxq "application-label:'My Todo'" <<< "$badging"
+          rm -f -- "$MYTODO_KEYSTORE"
+      - name: Generate and verify direct APK deltas
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          python3 vendor/mykit/scripts/apk_delta.py --target MyTodo-release.apk --version "$GITHUB_RUN_NUMBER" --output release-updates --tag-prefix v0.1. --apk-asset MyTodo-release.apk --manifest-asset MyTodo-updates.json --max-versions 10
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MyTodo-signed-${{ github.run_number }}
+          path: |
+            MyTodo-release.apk
+            release-updates/
+          if-no-files-found: error
+  quality:
+    uses: ./.github/workflows/quality.yml
+    permissions:
+      contents: read
+  publish:
+    if: github.repository == 'z2846852/mytodo' && github.ref == 'refs/heads/main'
+    needs: [apk, quality]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: MyTodo-signed-${{ github.run_number }}
+      - name: Stage, confirm assets, and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          [[ "$(git ls-remote origin refs/heads/main | cut -f1)" == "$GITHUB_SHA" ]] || { echo 'Superseded; skip publish'; exit 0; }
+          tag="v0.1.$GITHUB_RUN_NUMBER"
+          files=(MyTodo-release.apk release-updates/MyTodo-updates.json release-updates/*.btpatch)
+          for file in "${files[@]}"; do [[ -s "$file" ]]; done
+          if gh release view "$tag" --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo "Release $tag already exists; refusing to overwrite."
+            exit 1
+          fi
+          gh release create "$tag" "${files[@]}" --repo "$GH_REPO" --target "$GITHUB_SHA" --title "My Todo $tag" --notes "独立固定签名；与 My Think 并存安装。源提交 $GITHUB_SHA" --draft
+          assets="$(gh release view "$tag" --repo "$GH_REPO" --json assets --jq '.assets[].name')"
+          for file in "${files[@]}"; do grep -Fxq "$(basename "$file")" <<< "$assets"; done
+          [[ "$(git ls-remote origin refs/heads/main | cut -f1)" == "$GITHUB_SHA" ]] || { echo 'Superseded; leave draft unpublished'; exit 0; }
+          gh release edit "$tag" --repo "$GH_REPO" --draft=false --latest

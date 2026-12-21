@@ -1,0 +1,34 @@
+<manifest xmlns:tools="http://schemas.android.com/tools" xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+    <!-- User-initiated read-only inventory of shared storage; never requested at startup. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+    <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"/>
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
+    <application android:name=".ThinkApp" android:icon="@drawable/mytodo_launcher" android:roundIcon="@drawable/mytodo_launcher" android:label="${todoAppLabel}" android:allowBackup="false" android:theme="@style/SoulTheme" android:usesCleartextTraffic="false">
+        <service android:name=".WelfareSyncJobService" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
+        <activity android:name="com.journeyapps.barcodescanner.CaptureActivity"
+            android:exported="false" android:screenOrientation="unspecified"
+            tools:replace="android:screenOrientation"/>
+        <activity android:name=".ComputerAlbumActivity" android:exported="false"/>
+        <activity android:name=".AlbumIngestActivity" android:exported="false"/>
+        <activity android:name=".StorageInventoryActivity" android:exported="false"/>
+        <service android:name=".AlbumIngestJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false"/>
+        <service android:name=".AlbumIngestService" android:foregroundServiceType="dataSync" android:exported="false"/>
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+        </activity>
+    </application>
+</manifest>

@@ -1,0 +1,21 @@
+{
+  "source": "z2846852/mykit",
+  "commit": "7edb3348759ffcb04f0dd271b6d2c7d2789955a8",
+  "files": [
+    {
+      "sourcePath": "mykit/src/main/assets/mykit/four-quadrant-calendar.html",
+      "destination": "vendor/mykit/mykit/src/main/assets/mykit/four-quadrant-calendar.html",
+      "sha": "47f8afec9f013a0027935a75b40b2f38fbde77dc"
+    },
+    {
+      "sourcePath": "mykit/src/main/assets/mykit/contribution-calendar.js",
+      "destination": "vendor/mykit/mykit/src/main/assets/mykit/contribution-calendar.js",
+      "sha": "7105ce03137f31cbdd4a4fe07bd21dfb7030cb6c"
+    },
+    {
+      "sourcePath": "mykit/src/main/java/com/z2846852/mykit/FourQuadrantCalendar.kt",
+      "destination": "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/FourQuadrantCalendar.kt",
+      "sha": "6aebf7475b3ffefed77c3fcae556ac45b6ac2bbc"
+    }
+  ]
+}

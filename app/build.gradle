@@ -1,0 +1,42 @@
+plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
+def code = (findProperty('todoVersion') ?: '1').toInteger()
+android {
+    namespace 'com.z2846852.mysoul'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.z2846852.mytodo'
+        minSdk 26
+        manifestPlaceholders = [todoAppLabel: 'My Todo']
+        targetSdk 35
+        versionCode code
+        versionName "0.1.${code}"
+    }
+    signingConfigs {
+        if (System.getenv('MYTODO_KEYSTORE')) {
+            release {
+                storeFile file(System.getenv('MYTODO_KEYSTORE'))
+                storePassword System.getenv('MYTODO_KEY_PASSWORD')
+                keyAlias 'mytodo'
+                keyPassword System.getenv('MYTODO_KEY_PASSWORD')
+                storeType 'PKCS12'
+            }
+        }
+    }
+    packaging { jniLibs { useLegacyPackaging = true } }
+    buildTypes {
+        debug {
+            applicationIdSuffix '.qa'
+            manifestPlaceholders = [todoAppLabel: 'My Todo QA']
+        }
+        release {
+            if (System.getenv('MYTODO_KEYSTORE')) signingConfig signingConfigs.release
+        }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    kotlinOptions { jvmTarget = '17' }
+}
+dependencies {
+    implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
+    implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
+    implementation 'com.google.zxing:core:3.5.3'
+    implementation project(':mykit'); implementation 'io.github.java-diff-utils:java-diff-utils:4.12'; testImplementation 'junit:junit:4.13.2'; testImplementation 'org.json:json:20240303' }

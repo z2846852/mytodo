@@ -1,0 +1,13 @@
+.gradle/
+**/build/
+local.properties
+*.jks
+*.p12
+
+# User-selected exports and locally generated delivery packages
+MyThink-to-MyTodo*.json
+mythink-to-mytodo*.json
+mythink-storage-inventory*.json
+MyTodo-*.apk
+*.sqlite-wal
+*.sqlite-shm

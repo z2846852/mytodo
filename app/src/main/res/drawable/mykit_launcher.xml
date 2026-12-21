@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- My Think original artwork: slender 广 + 了, with an orbital accent.
+         Hand-drawn outlines; no device font or uncommon Unicode glyph required. -->
+    <path android:fillColor="#100D1B"
+        android:pathData="M22,0 H86 Q108,0 108,22 V86 Q108,108 86,108 H22 Q0,108 0,86 V22 Q0,0 22,0 Z"/>
+    <group android:scaleX="0.126" android:scaleY="0.126"
+        android:translateX="-10.5" android:translateY="-37">
+        <!-- The fine orbit sits behind the letter to preserve its silhouette. -->
+        <path android:strokeColor="#E7A5F0" android:strokeWidth="7"
+            android:strokeLineCap="round" android:fillColor="#00000000"
+            android:pathData="M294,734 C246,769 206,805 218,830 C246,887 450,837 612,773 C735,724 835,658 800,637 C782,625 759,618 731,616"/>
+        <path android:strokeColor="#E7A5F0" android:strokeWidth="6"
+            android:strokeLineCap="round" android:fillColor="#00000000"
+            android:pathData="M316,718 L334,707 M354,696 L366,689 M384,681 L397,674"/>
+        <!-- Four connected visual masses form the five-stroke simplified glyph. -->
+        <path android:pathData="M507,409 C542,422 576,428 585,440 C594,458 566,476 534,495 C551,471 563,442 507,409 Z
+            M386,537 C401,553 427,548 451,540 C530,512 616,483 667,473 C698,464 724,466 729,488 C722,472 700,475 675,481 C594,502 524,534 465,558 C444,566 407,580 386,537 Z
+            M439,552 L477,566 C449,628 417,697 389,768 C354,858 322,946 300,1016 C318,928 341,847 370,754 C391,687 414,617 439,552 Z
+            M463,634 C480,646 496,637 516,627 L614,576 Q622,571 632,575 L651,585 Q659,590 650,596 L544,700 C566,709 580,735 575,776 C570,852 544,938 493,1004 C502,956 495,915 470,868 C490,893 505,906 517,911 C537,872 553,816 553,764 C554,727 547,711 529,711 L537,695 L607,610 C576,624 531,647 508,653 C491,658 474,654 463,634 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="306" android:startY="635"
+                    android:endX="728" android:endY="635">
+                    <item android:offset="0" android:color="#F7B2E4"/>
+                    <item android:offset="0.45" android:color="#E6AAFB"/>
+                    <item android:offset="1" android:color="#B58AF9"/>
+                </gradient>
+            </aapt:attr>
+        </path>
+        <!-- Single four-point star, intentionally independent of the glyph. -->
+        <path android:fillColor="#FFE3F9"
+            android:pathData="M728,553 C731,595 734,604 771,611 C734,615 731,624 728,665 C725,624 720,615 687,611 C720,605 725,596 728,553 Z"/>
+    </group>
+</vector>

@@ -1,0 +1,116 @@
+{
+  "schema": 1,
+  "source": "z2846852/mykit",
+  "files": {
+    "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/UpdateManager.kt": {
+      "source": "mykit/src/main/java/com/z2846852/mykit/UpdateManager.kt",
+      "sha": "7c9aad77db3466d65fabdd767a4e004b91d99a28",
+      "commit": "9394f8b6b4b5a36caf4b3f6bb4f549c9e69edd59"
+    },
+    "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/UpdateConfig.kt": {
+      "source": "mykit/src/main/java/com/z2846852/mykit/UpdateConfig.kt",
+      "sha": "f71ecb9427a93f53bf3cd1bb849ff726106f40df",
+      "commit": "9394f8b6b4b5a36caf4b3f6bb4f549c9e69edd59"
+    },
+    "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/ApkDeltaPatch.java": {
+      "sha": "24bb2c5ce4771a4c3085ba3bce434608d86dc17f",
+      "source": "mykit/src/main/java/com/z2846852/mykit/ApkDeltaPatch.java",
+      "commit": "7edb3348759ffcb04f0dd271b6d2c7d2789955a8"
+    },
+    "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/GitHubClient.kt": {
+      "sha": "9ed20034ce4ee9392def19586dd21bf16fbe2b83",
+      "source": "mykit/src/main/java/com/z2846852/mykit/GitHubClient.kt",
+      "commit": "9f25f73c64e8b863545ea0410df5e12e75c9fd0c"
+    },
+    "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/GitHubRequestStats.java": {
+      "sha": "473c329f67521a215f3e3d832637d131a8e9d7ee",
+      "source": "mykit/src/main/java/com/z2846852/mykit/GitHubRequestStats.java",
+      "commit": "7edb3348759ffcb04f0dd271b6d2c7d2789955a8"
+    },
+    "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/SecureStore.java": {
+      "sha": "7c56504cad36b3917d8ffb0ad5fd589f48f3bc89",
+      "source": "mykit/src/main/java/com/z2846852/mykit/SecureStore.java",
+      "commit": "7edb3348759ffcb04f0dd271b6d2c7d2789955a8"
+    },
+    "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/UpdateFileProvider.java": {
+      "sha": "f29b0df1037d3cbcc3e73fe26b4ad8b0317290f5",
+      "source": "mykit/src/main/java/com/z2846852/mykit/UpdateFileProvider.java",
+      "commit": "7edb3348759ffcb04f0dd271b6d2c7d2789955a8"
+    },
+    "vendor/mykit/mykit/src/main/AndroidManifest.xml": {
+      "sha": "315df3b4d70a0437785721c984d0ae5138974d11",
+      "source": "mykit/src/main/AndroidManifest.xml",
+      "commit": "7edb3348759ffcb04f0dd271b6d2c7d2789955a8"
+    },
+    "vendor/mykit/mykit/src/main/res/xml/mykit_update_paths.xml": {
+      "sha": "47278d7765ac37affda44e1f6a982e380a0d9d65",
+      "source": "mykit/src/main/res/xml/mykit_update_paths.xml",
+      "commit": "7edb3348759ffcb04f0dd271b6d2c7d2789955a8"
+    },
+    "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/FourQuadrantCalendar.kt": {
+      "sha": "6aebf7475b3ffefed77c3fcae556ac45b6ac2bbc",
+      "source": "mykit/src/main/java/com/z2846852/mykit/FourQuadrantCalendar.kt",
+      "commit": "7edb3348759ffcb04f0dd271b6d2c7d2789955a8"
+    },
+    "vendor/mykit/mykit/src/main/assets/mykit/four-quadrant-calendar.html": {
+      "sha": "47f8afec9f013a0027935a75b40b2f38fbde77dc",
+      "source": "mykit/src/main/assets/mykit/four-quadrant-calendar.html",
+      "commit": "7edb3348759ffcb04f0dd271b6d2c7d2789955a8"
+    },
+    "vendor/mykit/mykit/src/main/assets/mykit/contribution-calendar.js": {
+      "sha": "7105ce03137f31cbdd4a4fe07bd21dfb7030cb6c",
+      "source": "mykit/src/main/assets/mykit/contribution-calendar.js",
+      "commit": "7edb3348759ffcb04f0dd271b6d2c7d2789955a8"
+    },
+    "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/RequirementTables.kt": {
+      "sha": "e46e3eb7a78c8c5bfdf5051095016fdd7fb1ccc6",
+      "source": "mykit/src/main/java/com/z2846852/mykit/RequirementTables.kt",
+      "commit": "7edb3348759ffcb04f0dd271b6d2c7d2789955a8"
+    },
+    "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/DurableJsonFiles.java": {
+      "sha": "777b8ef7c1ec1a679a0dce1c61f6971c851a0015",
+      "source": "mykit/src/main/java/com/z2846852/mykit/DurableJsonFiles.java",
+      "commit": "7edb3348759ffcb04f0dd271b6d2c7d2789955a8"
+    },
+    "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/UploadActionBar.kt": {
+      "sha": "6be84e07efb33a6570261a7c5de975129bd670f8",
+      "source": "mykit/src/main/java/com/z2846852/mykit/UploadActionBar.kt",
+      "commit": "396c335067ec9bd7e2b6eaba4f0709cefa82d649"
+    },
+    "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/FeatureUsage.java": {
+      "sha": "2858a554b6e50a47bb075a1ac72b374ed3bce451",
+      "source": "mykit/src/main/java/com/z2846852/mykit/FeatureUsage.java",
+      "commit": "b671c10ed58e19a8768db297f2850c0f87af5459"
+    },
+    "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/FeatureUsageFiles.java": {
+      "sha": "5cbbbda9c00032d5e244d50e996da24e3d78da57",
+      "source": "mykit/src/main/java/com/z2846852/mykit/FeatureUsageFiles.java",
+      "commit": "b671c10ed58e19a8768db297f2850c0f87af5459"
+    },
+    "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/FeatureUsageHost.kt": {
+      "sha": "fd99441d55c7847493f95a40382f9305408c1063",
+      "source": "mykit/src/main/java/com/z2846852/mykit/FeatureUsageHost.kt",
+      "commit": "2fe6911b76c6f282a3f7711204e998f9f05bc418"
+    },
+    "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/FeatureUsageSync.kt": {
+      "sha": "c4d12db3555c86d394448b4715e0b03e2a9bac4c",
+      "source": "mykit/src/main/java/com/z2846852/mykit/FeatureUsageSync.kt",
+      "commit": "2fe6911b76c6f282a3f7711204e998f9f05bc418"
+    },
+    "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/GitHubFeatureUsageDiary.kt": {
+      "sha": "a6771bfd8e8ed284e2502ec907e8680c1549c199",
+      "source": "mykit/src/main/java/com/z2846852/mykit/GitHubFeatureUsageDiary.kt",
+      "commit": "2fe6911b76c6f282a3f7711204e998f9f05bc418"
+    },
+    "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/FeatureUsageOwnerDefaults.kt": {
+      "sha": "b8d16862f22a46fdb1763a4ed2172a042afeb70f",
+      "source": "mykit/src/main/java/com/z2846852/mykit/FeatureUsageOwnerDefaults.kt",
+      "commit": "2fe6911b76c6f282a3f7711204e998f9f05bc418"
+    },
+    "vendor/mykit/mykit/src/main/java/com/z2846852/mykit/GitDiffView.kt": {
+      "source": "mykit/src/main/java/com/z2846852/mykit/GitDiffView.kt",
+      "sha": "80d40b387f8f9fdcecc377edd453ee305dec7005",
+      "commit": "c38b9f209aa9ae9fb4ab0e3028c02c825c33b990"
+    }
+  }
+}

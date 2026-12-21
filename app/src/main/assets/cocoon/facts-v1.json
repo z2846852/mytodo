@@ -1,0 +1,807 @@
+{
+  "schema": 1,
+  "version": 1,
+  "facts": [
+    {
+      "id": "fact-pension-deposit",
+      "keyword": "养老抵税",
+      "title": "个人养老金抵税看缴费，不看是否购买产品",
+      "detail": "按全国个人养老金税收政策，税前扣除看当年实际缴费，年度限额内缴费和挑产品可以分开；以后领取金额单独按 3% 计税。",
+      "source": "https://app.www.gov.cn/govdata/gov/202412/13/522679/articleNew.html",
+      "topic": "金钱与制度"
+    },
+    {
+      "id": "fact-gold-drawdown-2026",
+      "keyword": "黄金破千",
+      "title": "交易所金价破千以后，也能跌回八百以内",
+      "detail": "上金所 Au99.99 在 2026 年 1 月 23 日收于 1,110.30 元/克，12 月 4 日收于 782.49 元/克。这是同一交易品种，不是首饰挂牌价。",
+      "source": "https://www.sge.com.cn/sjzx/quotation_daily_new?end_date=2026-12-04&start_date=2026-12-04",
+      "extraSource": "https://www.sge.com.cn/sjzx/quotation_daily_new?end_date=2026-01-23&start_date=2026-01-23",
+      "topic": "金钱与制度"
+    },
+    {
+      "id": "fact-hk-deposit-price",
+      "keyword": "香港利率",
+      "title": "香港银行的定存报价并不是金管局统一规定的",
+      "detail": "香港金管局说明，定存等零售利率由市场决定，并受银行间资金成本影响。联系汇率不等于所有银行必须报一样的定存利率。",
+      "source": "https://www.hkma.gov.hk/eng/smart-consumers/frequently-asked-questions/",
+      "topic": "金钱与制度"
+    },
+    {
+      "id": "fact-nominal-real-gdp",
+      "keyword": "实际产出",
+      "title": "GDP 的金额涨了，不代表实物产出也涨了那么多",
+      "detail": "名义 GDP 按观察期价格计算；实际 GDP 尽量把价格变动剔除，回答实际生产量变化的问题。",
+      "source": "https://www.imf.org/en/Publications/fandd/issues/Series/Back-to-Basics/gross-domestic-product-gdp",
+      "topic": "金钱与制度"
+    },
+    {
+      "id": "fact-gdp-used-assets",
+      "keyword": "二手交易",
+      "title": "把旧东西卖给别人，不会再贡献一遍当年的产出",
+      "detail": "GDP 统计一定期间内生产的最终产品和服务。旧物本身不再算一次新产出，当期新增的交易服务另当别论。",
+      "source": "https://www.imf.org/en/Publications/fandd/issues/Series/Back-to-Basics/gross-domestic-product-gdp",
+      "topic": "金钱与制度"
+    },
+    {
+      "id": "fact-inflation-vs-price",
+      "keyword": "价格水位",
+      "title": "通胀从 5% 降到 2%，不代表东西变便宜",
+      "detail": "如果通胀率仍为正，整体价格仍在上涨，只是涨慢了；要看价格水平是否下降，不能只看涨幅回落。",
+      "source": "https://www.imf.org/en/publications/fandd/issues/series/back-to-basics/inflation",
+      "topic": "金钱与制度"
+    },
+    {
+      "id": "fact-cpi-basket",
+      "keyword": "消费篮子",
+      "title": "你的生活成本，可以和官方 CPI 走得不一样",
+      "detail": "CPI 衡量的是一个加权消费篮子；如果自己买的东西和支出权重不同，亲身感受到的涨幅也会不同。",
+      "source": "https://www.imf.org/en/publications/fandd/issues/series/back-to-basics/inflation",
+      "topic": "金钱与制度"
+    },
+    {
+      "id": "fact-index-not-guaranteed",
+      "keyword": "指数也跌",
+      "title": "指数基金会跟着指数跌，并不因为有“指数”就保本",
+      "detail": "指数基金试图追踪指数；指数下跌会带来亏损，费率和追踪误差也可能让基金回报与指数不同。",
+      "source": "https://www.investor.gov/introduction-investing/investing-basics/investment-products/mutual-funds-and-exchange-traded-4",
+      "topic": "金钱与制度"
+    },
+    {
+      "id": "fact-index-not-always-cheap",
+      "keyword": "指数费率",
+      "title": "被动基金常见低费率，但不是所有指数基金都更便宜",
+      "detail": "不同产品的费用仍要分别比较。名称里的“指数”说明投资方法，不能替代查看费用比例。",
+      "source": "https://www.investor.gov/introduction-investing/investing-basics/investment-products/mutual-funds-and-exchange-traded-4",
+      "topic": "金钱与制度"
+    },
+    {
+      "id": "fact-fund-diversification",
+      "keyword": "基金重合",
+      "title": "买好几只基金，不保证真的分散了",
+      "detail": "如果几只基金都集中于同一行业，或者重仓的是同一组公司，基金数量增加也可能没有明显分散风险。",
+      "source": "https://www.investor.gov/introduction-investing/getting-started/asset-allocation",
+      "topic": "金钱与制度"
+    },
+    {
+      "id": "fact-portfolio-rebalancing",
+      "keyword": "权重漂移",
+      "title": "什么也没买没卖，资产比例也会偷偷变",
+      "detail": "涨幅较大的资产会占据更高权重；再平衡是把这个已经走偏的配置拉回目标，不等同于预测涨跌。",
+      "source": "https://www.investor.gov/additional-resources/general-resources/publications-research/info-sheets/beginners-guide-asset",
+      "topic": "金钱与制度"
+    },
+    {
+      "id": "fact-deposit-scope",
+      "keyword": "存款范围",
+      "title": "香港的存款保障，不会覆盖银行卖给你的所有产品",
+      "detail": "香港金管局列出的保障制度针对合资格存款；结构性存款等有例外。银行负责销售，不等于一种产品自动变成受保障存款。",
+      "source": "https://www.hkma.gov.hk/eng/smart-consumers/deposits/",
+      "topic": "金钱与制度"
+    },
+    {
+      "id": "fact-deposit-per-bank",
+      "keyword": "保障合计",
+      "title": "香港存款保障并不是每开一个账户就多一个限额",
+      "detail": "保障按每名存款人在每家计划成员机构的合资格存款合计，不是按账户分开计算。具体金额以官方当期规则为准。",
+      "source": "https://www.hkma.gov.hk/eng/smart-consumers/deposits/",
+      "topic": "金钱与制度"
+    },
+    {
+      "id": "fact-peg-band",
+      "keyword": "联系汇率",
+      "title": "港币跟美元挂钩，不是一整天永远只在一个价格",
+      "detail": "香港联系汇率制度设有 7.75 与 7.85 两边兑换保证。市场汇价在区间里仍可能移动。",
+      "source": "https://www.hkma.gov.hk/eng/key-functions/money/linked-exchange-rate-system/how-does-the-lers-work",
+      "topic": "金钱与制度"
+    },
+    {
+      "id": "fact-fx-spot-time",
+      "keyword": "即期未必即",
+      "title": "外汇“即期”不一定当秒完成资金交割",
+      "detail": "国际清算银行将即期外汇交易定义为按约定汇率交换两种货币、交割在两个营业日内的一类交易。",
+      "source": "https://data.bis.org/help/glossary?item=Spot",
+      "topic": "金钱与制度"
+    },
+    {
+      "id": "fact-compound-math",
+      "keyword": "复利本金",
+      "title": "复利的关键不是利率更高，而是利息也参加下一轮",
+      "detail": "本金 100、每年 10%、无费用的纯数学示例：第一年到 110，第二年按 110 计算，得到 121，而非 120。",
+      "source": "https://www.investor.gov/introduction-investing/investing-basics/save-and-invest/small-savings-add-big-money",
+      "topic": "金钱与制度"
+    },
+    {
+      "id": "fact-git-snapshot",
+      "keyword": "快照历史",
+      "title": "Git 保存的是快照，不是一长串补丁",
+      "detail": "每次提交记录当时的目录状态；没变的文件会复用先前的对象，不需要每次复制整份。",
+      "source": "https://git-scm.com/book/en/v2/Getting-Started-What-is-Git",
+      "topic": "技术与设计"
+    },
+    {
+      "id": "fact-git-offline",
+      "keyword": "离线提交",
+      "title": "连不上 GitHub，不妨碍 Git 在本机记历史",
+      "detail": "克隆通常带有完整历史，查看差异和提交都能在本机做；推送才需要和远端联网。",
+      "source": "https://git-scm.com/book/en/v2/Getting-Started-What-is-Git",
+      "topic": "技术与设计"
+    },
+    {
+      "id": "fact-git-ignore",
+      "keyword": "忽略规则",
+      "title": "把文件写进 gitignore，不会让已跟踪的文件突然消失",
+      "detail": "忽略规则针对未跟踪文件。已经跟踪的文件仍会参与变更检测，不能只加一行规则就以为停止记录。",
+      "source": "https://git-scm.com/book/en/v2/Git-Basics-Recording-Changes-to-the-Repository",
+      "topic": "技术与设计"
+    },
+    {
+      "id": "fact-git-staging",
+      "keyword": "暂存快照",
+      "title": "暂存以后又改同一个文件，提交不会自动带上新改动",
+      "detail": "Git 暂存的是执行添加命令时那份内容。要把之后的修改一起提交，需要重新暂存。",
+      "source": "https://git-scm.com/book/en/v2/Git-Basics-Recording-Changes-to-the-Repository",
+      "topic": "技术与设计"
+    },
+    {
+      "id": "fact-android-picker",
+      "keyword": "选图授权",
+      "title": "应用选一张照片，不一定要授权整本相册",
+      "detail": "Android 系统照片选择器可以只把用户明确选中的照片或视频交给应用。",
+      "source": "https://developer.android.com/training/data-storage/shared/photo-picker",
+      "topic": "技术与设计"
+    },
+    {
+      "id": "fact-android-cache",
+      "keyword": "缓存不是库",
+      "title": "存在 Android 缓存目录的东西，系统可能自行清掉",
+      "detail": "缓存是允许回收的临时数据。把离线资料或用户唯一一份记录放进缓存，就不能保证长期保存。",
+      "source": "https://developer.android.com/training/data-storage/app-specific",
+      "topic": "技术与设计"
+    },
+    {
+      "id": "fact-android-uninstall",
+      "keyword": "卸载数据",
+      "title": "卸载应用时，它的专属目录通常会被删除",
+      "detail": "Android 应用专属文件和共享媒体不是一回事。用户希望卸载后仍保留的照片，不应只存在应用专属目录里。",
+      "source": "https://developer.android.com/training/data-storage/app-specific",
+      "topic": "技术与设计"
+    },
+    {
+      "id": "fact-wcag-color",
+      "keyword": "不只颜色",
+      "title": "只靠红绿区分状态，不是完整的无障碍设计",
+      "detail": "W3C 要求颜色不能作为区分信息的唯一视觉方式。例如答对变绿，也可以同时加对勾或短文字。",
+      "source": "https://www.w3.org/WAI/WCAG22/Understanding/use-of-color",
+      "topic": "技术与设计"
+    },
+    {
+      "id": "fact-wcag-contrast",
+      "keyword": "文字对比",
+      "title": "背景再漂亮，普通文字也有可读性门槛",
+      "detail": "WCAG 的 AA 档通常要求普通文字对比度至少 4.5:1；大字有较低门槛。这和颜色是否鲜艳是两回事。",
+      "source": "https://www.w3.org/WAI/WCAG21/Understanding/contrast-minimum",
+      "topic": "技术与设计"
+    },
+    {
+      "id": "fact-wcag-reflow",
+      "keyword": "窄屏重排",
+      "title": "放大网页不该逼人左右来回拖才能读一段话",
+      "detail": "WCAG 的重排准则要求多数内容在相当于 320 CSS 像素宽时不必双向滚动；确实需要二维布局的表格、地图等可例外。",
+      "source": "https://www.w3.org/WAI/WCAG22/Understanding/reflow",
+      "topic": "技术与设计"
+    },
+    {
+      "id": "fact-wcag-target",
+      "keyword": "点击面积",
+      "title": "图标可以画得小，真正可点区域不必一样小",
+      "detail": "WCAG 2.2 AA 的最小指针目标通常是 24×24 CSS 像素，也有间距等例外。视觉尺寸和实际命中区可分开设计。",
+      "source": "https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum",
+      "topic": "技术与设计"
+    },
+    {
+      "id": "fact-rfc-time-offset",
+      "keyword": "时区偏移",
+      "title": "带时区偏移的时间，不同写法也可能是同一刻",
+      "detail": "例如 2026-01-01T08:00:00+08:00 和 2026-01-01T00:00:00Z 表示同一时刻。显示时区和保存时刻要区分。",
+      "source": "https://www.rfc-editor.org/info/rfc3339/",
+      "topic": "技术与设计"
+    },
+    {
+      "id": "fact-utf8-variable",
+      "keyword": "编码长度",
+      "title": "UTF-8 不是每个字符都占一个字节",
+      "detail": "ASCII 范围内的码点占一个字节，其他码点可占多个字节。按字节截断文字，可能把一个码点切坏。",
+      "source": "https://www.rfc-editor.org/info/rfc3629/",
+      "topic": "技术与设计"
+    },
+    {
+      "id": "fact-web-storage",
+      "keyword": "同源储存",
+      "title": "网页本地存储不是整台设备共用的一本账",
+      "detail": "浏览器的 localStorage 按来源隔离；协议、主机或端口不同会形成不同来源。换个域名，通常不会自动读到旧站的本地状态。",
+      "source": "https://developer.mozilla.org/en-US/docs/Web/API/Web_Storage_API/Using_the_Web_Storage_API",
+      "topic": "技术与设计"
+    },
+    {
+      "id": "fact-scale-outliers",
+      "keyword": "异常影响",
+      "title": "只看标准差，少数极端值会很有话语权",
+      "detail": "标准差会平方计算每个偏差，因此对极端值较敏感。NIST 同时介绍四分位距等较不受尾部影响的尺度。",
+      "source": "https://itl.nist.gov/div898/handbook/eda/section3/eda356.htm",
+      "topic": "科学与统计"
+    },
+    {
+      "id": "fact-histogram-bins",
+      "keyword": "分箱看图",
+      "title": "同一批样本，换个分箱宽度就能长得不一样",
+      "detail": "直方图先把连续数值切成区间，再统计每个区间的频数。分箱过宽会抹平细节，过窄会让随机起伏抢戏。",
+      "source": "https://www.itl.nist.gov/div898/handbook/eda/section3/eda33e.htm",
+      "topic": "科学与统计"
+    },
+    {
+      "id": "fact-moon-moonlight",
+      "keyword": "月相来源",
+      "title": "月相变化不是地球的影子每天遮一点",
+      "detail": "通常是我们从地球看见了月球受太阳照亮部分的不同角度；地球影子遮月亮是月食的情形。",
+      "source": "https://science.nasa.gov/moon/moon-phases/",
+      "topic": "科学与统计"
+    },
+    {
+      "id": "fact-moon-far-side",
+      "keyword": "月球背面",
+      "title": "月球背面不是永久黑夜",
+      "detail": "月球自转和公转周期相近，所以地球上总看见同一面，但另一面一样有昼夜。",
+      "source": "https://science.nasa.gov/moon/tidal-locking/",
+      "topic": "科学与统计"
+    },
+    {
+      "id": "fact-eclipse-incline",
+      "keyword": "月食频率",
+      "title": "不是每次满月都有月食",
+      "detail": "月球轨道面与地球绕太阳的轨道面有倾角，多数满月时它会从地球影子上方或下方经过。",
+      "source": "https://science.nasa.gov/moon/eclipses/",
+      "topic": "科学与统计"
+    },
+    {
+      "id": "fact-seasons-tilt",
+      "keyword": "四季成因",
+      "title": "南北半球季节相反，主要和地轴倾斜有关",
+      "detail": "某半球朝向太阳时，太阳光更直射，而且白昼更长；不是地球离太阳近就全球一起过夏天。",
+      "source": "https://science.nasa.gov/earth/earth-observatory/an-epic-view-of-the-seasons/",
+      "topic": "科学与统计"
+    },
+    {
+      "id": "fact-venus-day",
+      "keyword": "金星自转",
+      "title": "金星转一整圈，比绕太阳一圈还久",
+      "detail": "NASA 给出的自转周期约为 243 个地球日，公转周期约为 225 日。这里的“一圈”指相对于远方恒星的自转。",
+      "source": "https://science.nasa.gov/venus/venus-facts/",
+      "topic": "科学与统计"
+    },
+    {
+      "id": "fact-venus-direction",
+      "keyword": "反向日出",
+      "title": "如果能站在金星地表，太阳会从西边升起",
+      "detail": "金星的自转方向和地球相反，在讨论日出方位时看的是自转方向，而不是它绕太阳的方向。",
+      "source": "https://science.nasa.gov/venus/venus-facts/",
+      "topic": "科学与统计"
+    },
+    {
+      "id": "fact-light-year",
+      "keyword": "光年是距",
+      "title": "光年虽然有个“年”字，量的其实是距离",
+      "detail": "一光年是光在一年中行进的距离，约 9.46 万亿千米；说恒星距我们四光年，不是在说它只有四岁。",
+      "source": "https://science.nasa.gov/solar-system/cosmic-distances/",
+      "topic": "科学与统计"
+    },
+    {
+      "id": "fact-ocean-blue",
+      "keyword": "海为何蓝",
+      "title": "大海的蓝，不只是倒映天空",
+      "detail": "水更容易吸收红色波段，蓝色光较容易被看见；悬浮颗粒和生物也能让海水呈不同颜色。",
+      "source": "https://oceanservice.noaa.gov/facts/oceanblue.html",
+      "topic": "科学与统计"
+    },
+    {
+      "id": "fact-ocean-sound",
+      "keyword": "水下声道",
+      "title": "海里有让声音传得特别远的“声道”",
+      "detail": "水温和压力改变声速。有些深度上，声波会被折回声速较低的水层，在较长距离里不易散出去。",
+      "source": "https://oceanservice.noaa.gov/facts/sound.html",
+      "topic": "科学与统计"
+    },
+    {
+      "id": "fact-sky-blue",
+      "keyword": "天为何蓝",
+      "title": "晴天蓝、日落红，是同一种散射的两面",
+      "detail": "较短波长的光更易被大气散射；日落时光穿过的大气更长，直射中剩下的红橙色比例更高。",
+      "source": "https://www.nesdis.noaa.gov/about/k-12-education/atmosphere/why-the-sky-blue",
+      "topic": "科学与统计"
+    },
+    {
+      "id": "fact-spring-tide",
+      "keyword": "大潮小潮",
+      "title": "大潮不专属于春天",
+      "detail": "英文 spring tide 指潮差较大的潮汐，常出现在新月与满月附近，此时日月引潮作用大致同轴。",
+      "source": "https://science.nasa.gov/moon/tides/",
+      "topic": "科学与统计"
+    },
+    {
+      "id": "fact-venus-temperature",
+      "keyword": "最热行星",
+      "title": "水星离太阳最近，却不是最热的行星",
+      "detail": "金星厚重的大气和强烈的温室效应，让它地表温度比水星更高。离太阳的距离不是唯一决定因素。",
+      "source": "https://science.nasa.gov/venus/venus-facts/",
+      "topic": "科学与统计"
+    },
+    {
+      "id": "fact-hk-left",
+      "keyword": "香港靠左",
+      "title": "在香港开车靠左，过马路的来车方向也会反过来",
+      "detail": "香港交通规则采用左侧行驶。习惯右侧通行的人，第一次过香港道路，宜看路面提示和实际车流。",
+      "source": "https://www.hkengage.gov.hk/en/essentials/basics/driving",
+      "topic": "城市与出行"
+    },
+    {
+      "id": "fact-hk-octopus",
+      "keyword": "八达用途",
+      "title": "八达通不是只管地铁的车票",
+      "detail": "港铁官方把八达通描述为适用于多种交通和零售场景的储值工具。认出可用标志比只记得地铁入口更实用。",
+      "source": "https://www.mtr.com.hk/en/customer/tickets/about_octopus.html",
+      "topic": "城市与出行"
+    },
+    {
+      "id": "fact-mtr-tickets",
+      "keyword": "车票分类",
+      "title": "香港港铁并不只有一种可以买的票",
+      "detail": "港铁把八达通、单程车票、旅游产品等分别列出。用哪一种不只影响付款方式，也可能影响适用线路和价格。",
+      "source": "https://www.mtr.com.hk/en/customer/tickets/tf_index.html",
+      "topic": "城市与出行"
+    },
+    {
+      "id": "fact-hk-minibus",
+      "keyword": "红绿小巴",
+      "title": "香港红小巴和绿小巴，差别不只是颜色",
+      "detail": "运输署说明绿小巴按指定路线、班次和车费营运；红小巴的营运和收费制度较灵活，但仍受上落客和禁区规定约束。",
+      "source": "https://www.td.gov.hk/en/transport_in_hong_kong/public_transport/minibuses/index.html",
+      "topic": "城市与出行"
+    },
+    {
+      "id": "fact-hk-tram",
+      "keyword": "叮叮历史",
+      "title": "香港岛电车从 1904 年就开始服务",
+      "detail": "香港电车公司记录，电车最初并非现在熟悉的全双层队列；双层车是后来引入的。",
+      "source": "https://www.hktramways.com/en/our-story/",
+      "topic": "城市与出行"
+    },
+    {
+      "id": "fact-hk-ferry",
+      "keyword": "渡轮历史",
+      "title": "天星小轮的营运历史比香港地铁早很多",
+      "detail": "天星小轮公司记录其前身渡轮服务起于 19 世纪末，“天星小轮”公司在 1898 年成立。",
+      "source": "https://www.starferry.com.hk/en/theCompany",
+      "topic": "城市与出行"
+    },
+    {
+      "id": "fact-hk-countryside",
+      "keyword": "城市郊野",
+      "title": "密集的市区，不代表香港大部分都是楼房",
+      "detail": "香港渔农自然护理署资料显示，郊野公园和特别地区的范围合计约占香港陆地面积四成。",
+      "source": "https://www.afcd.gov.hk/english/country/cou_lea/the_facts.html",
+      "topic": "城市与出行"
+    },
+    {
+      "id": "fact-hk-leave-no-trace",
+      "keyword": "山野垃圾",
+      "title": "香港郊野公园有些地方没有垃圾桶，不是管理疏漏",
+      "detail": "渔护署倡议把垃圾带走，并推动在部分山径撤置垃圾桶；进入郊野时要自己安排带回废弃物。",
+      "source": "https://www.afcd.gov.hk/english/country/cou_vis/cou_vis_gac/cou_wha_sch_sat.html",
+      "topic": "城市与出行"
+    },
+    {
+      "id": "fact-hk-airport-rail",
+      "keyword": "机场联乘",
+      "title": "同样坐港铁，机场快线还有单独的换乘规则",
+      "detail": "机场快线有自己的票种和指定联乘条件，不能把普通港铁车费或换乘规则原样套过去。",
+      "source": "https://www.mtr.com.hk/en/customer/services/complom_connections.html",
+      "topic": "城市与出行"
+    },
+    {
+      "id": "fact-gtfs-service-day",
+      "keyword": "跨夜班次",
+      "title": "公交数据里的 25:10 可能是合法时间",
+      "detail": "GTFS 允许用超过 24:00 的时刻，表示同一服务日延续到下一个日历日。例如 25:10 等于次日 01:10。",
+      "source": "https://gtfs.org/documentation/schedule/reference/#stop_timestxt",
+      "topic": "城市与出行"
+    },
+    {
+      "id": "fact-gtfs-exceptions",
+      "keyword": "节日班表",
+      "title": "工作日班次和节假日班次，可以在数据上明确分开",
+      "detail": "GTFS 用常规服务日历再叠加日期例外；“每周一运行”并不排除某个节日周一被单独取消。",
+      "source": "https://gtfs.org/documentation/schedule/reference/#calendar_datestxt",
+      "topic": "城市与出行"
+    },
+    {
+      "id": "fact-gtfs-pathways",
+      "keyword": "站内换乘",
+      "title": "地图上的两个站点很近，不代表站内能直接走过去",
+      "detail": "GTFS 可以记录站内通道、电梯、扶梯和方向。这些步行连接与两个站点的直线距离不是同一个数据。",
+      "source": "https://gtfs.org/documentation/schedule/reference/#pathwaystxt",
+      "topic": "城市与出行"
+    },
+    {
+      "id": "fact-gtfs-frequency",
+      "keyword": "发车间隔",
+      "title": "“每十分钟一班”不等于每班都精确到分",
+      "detail": "GTFS 可记录按频次运营的服务；未指定精确发车时刻时，十分钟表达的是班距，而不是一组保证准点的时刻。",
+      "source": "https://gtfs.org/documentation/schedule/reference/#frequenciestxt",
+      "topic": "城市与出行"
+    },
+    {
+      "id": "fact-gtfs-shapes",
+      "keyword": "线路曲线",
+      "title": "一条公交线路的精确走向，不是把站点直线相连",
+      "detail": "GTFS 的 shapes 数据可以记录车辆实际沿道路或轨道行驶的轨迹，和站点的列表分开管理。",
+      "source": "https://gtfs.org/documentation/schedule/reference/#shapestxt",
+      "topic": "城市与出行"
+    },
+    {
+      "id": "fact-mercator-area",
+      "keyword": "地图面积",
+      "title": "墨卡托地图擅长保角，不适合拿来直接比较面积",
+      "detail": "它让局部方向关系更容易读，却会放大远离赤道地区的面积。要比较国家大小，应优先看保面积投影或实际面积数据。",
+      "source": "https://www.usgs.gov/faqs/how-are-different-map-projections-used",
+      "topic": "历史与地理"
+    },
+    {
+      "id": "fact-projection-tradeoff",
+      "keyword": "制图取舍",
+      "title": "不存在一张同时保住所有性质的平面世界地图",
+      "detail": "把曲面摊成平面就要取舍，面积、形状、方向、距离不能同时在全球精确保持。投影选择本身是用途选择。",
+      "source": "https://www.usgs.gov/faqs/how-are-different-map-projections-used",
+      "topic": "历史与地理"
+    },
+    {
+      "id": "fact-date-line",
+      "keyword": "日期折线",
+      "title": "国际日期变更线不是严格沿着 180° 经线画直线",
+      "detail": "它大致靠近 180° 经线，但会绕开一些地区，避免把同一辖区硬切成两个日历日。",
+      "source": "https://oceanservice.noaa.gov/facts/international-date-line.html",
+      "topic": "历史与地理"
+    },
+    {
+      "id": "fact-date-cross",
+      "keyword": "跨线换日",
+      "title": "穿过日期变更线向西，日历日期要加一天",
+      "detail": "反向向东则减一天。它是日历标记变化，不能用来测量实际过了多少小时。",
+      "source": "https://oceanservice.noaa.gov/facts/international-date-line.html",
+      "topic": "历史与地理"
+    },
+    {
+      "id": "fact-magnetic-north",
+      "keyword": "磁北不等",
+      "title": "指南针的北，和地图上的真北往往不完全重合",
+      "detail": "两者夹角叫磁偏角，会因地而异，也随时间变化。一个旧的磁偏角不能直接套在所有地方。",
+      "source": "https://www.ncei.noaa.gov/products/magnetic-declination",
+      "topic": "历史与地理"
+    },
+    {
+      "id": "fact-longitude-reference",
+      "keyword": "经度原点",
+      "title": "经度的东西，需要先约定从哪条线起算",
+      "detail": "经度相对于本初子午线量度，向东或向西最多 180°。这和相对赤道计量的纬度是两个方向。",
+      "source": "https://oceanservice.noaa.gov/facts/longitude.html",
+      "topic": "历史与地理"
+    },
+    {
+      "id": "fact-old-type-jikji",
+      "keyword": "金属活字",
+      "title": "现存最早的金属活字印本，不是古腾堡《圣经》",
+      "detail": "美国国会图书馆介绍，韩国《直指》现存卷于 1377 年印制，是现存最早的金属活字印刷书籍。",
+      "source": "https://blogs.loc.gov/preservation/2023/11/jikji-unesco-conversation/",
+      "topic": "历史与地理"
+    },
+    {
+      "id": "fact-old-type-gutenberg",
+      "keyword": "犊皮印书",
+      "title": "古腾堡《圣经》既有纸印本，也有皮膜印本",
+      "detail": "美国国会图书馆所藏的是一部完整的皮膜印本；说“铅字印出来的书”，不能据此推断它印在纸上。",
+      "source": "https://wwws.loc.gov/exhibits/bibles/interactives/gutenberg/index.html",
+      "topic": "历史与地理"
+    },
+    {
+      "id": "fact-silk-road-network",
+      "keyword": "丝路成网",
+      "title": "丝绸之路并不是从长安到欧洲的一条固定路线",
+      "detail": "联合国教科文组织用复数 Silk Roads 描述陆上和海上的交流网络；路线会随贸易和政治环境变化。",
+      "source": "https://www.unesco.org/en/silk-roads/about-silk-roads",
+      "topic": "历史与地理"
+    },
+    {
+      "id": "fact-silk-road-goods",
+      "keyword": "不只丝绸",
+      "title": "丝路运的不只是丝绸，走过去的也不只是商人",
+      "detail": "技术、信仰、语言和观念随人员流动传播；“丝绸”是后人用来概括路径的名字，不是货单。",
+      "source": "https://www.unesco.org/en/silk-roads/about-silk-roads",
+      "topic": "历史与地理"
+    },
+    {
+      "id": "fact-grand-canal",
+      "keyword": "运河成网",
+      "title": "中国大运河不是同一个年代一次挖成",
+      "detail": "联合国教科文组织的遗产介绍把它描述为长期修建、连接多个流域的运河网络，历史跨越多个朝代。",
+      "source": "https://whc.unesco.org/en/list/1443",
+      "topic": "历史与地理"
+    },
+    {
+      "id": "fact-sg-garden",
+      "keyword": "植物园史",
+      "title": "新加坡植物园进入世界遗产，不只是因为好看",
+      "detail": "联合国教科文组织说明，它体现热带殖民植物园的演变，也在区域农业史、尤其橡胶栽培传播中发挥过作用。",
+      "source": "https://whc.unesco.org/en/list/1483",
+      "topic": "历史与地理"
+    },
+    {
+      "id": "fact-danxia-process",
+      "keyword": "丹霞成因",
+      "title": "看到红色的山，不一定就能认作丹霞地貌",
+      "detail": "中国丹霞遗产描述的典型地貌与红色陆相沉积岩及抬升、风化、侵蚀有关；颜色是线索，不是完整定义。",
+      "source": "https://whc.unesco.org/en/list/1335",
+      "topic": "历史与地理"
+    },
+    {
+      "id": "fact-solar-terms",
+      "keyword": "节气看日",
+      "title": "二十四节气不是把农历月份平均切成二十四块",
+      "detail": "节气体系基于对太阳周年运动的观察；它和农历常一起使用，但节气的依据是太阳，不是月相。",
+      "source": "https://ich.unesco.org/en/Decisions/11.COM/10.b.6",
+      "topic": "历史与地理"
+    },
+    {
+      "id": "fact-corpus-samples",
+      "keyword": "语言语料",
+      "title": "语料库不是词典，而是一批用来观察真实用法的语言样本",
+      "detail": "词典给释义；语料库给不同来源中的完整用例。找高频搭配时，后者能告诉你人们实际把哪些词放在一起。",
+      "source": "https://dictionary.cambridge.org/dictionary/english/corpus",
+      "topic": "语言与学习"
+    },
+    {
+      "id": "fact-a-an-sound",
+      "keyword": "冠词听音",
+      "title": "选 a 还是 an，要听下一个音，不是看第一个字母",
+      "detail": "例如 a university 以辅音音素开头，而 an hour 的 h 不发音，开头是元音音素。",
+      "source": "https://dictionary.cambridge.org/grammar/british-grammar/the",
+      "topic": "语言与学习"
+    },
+    {
+      "id": "fact-the-shared-reference",
+      "keyword": "双方知道",
+      "title": "the 不一定表示这东西在前文出现过",
+      "detail": "只要双方都知道指什么，也可以第一次提到就用 the。例如在房间里请人关灯，可以说 turn off the light。",
+      "source": "https://dictionary.cambridge.org/grammar/british-grammar/the",
+      "topic": "语言与学习"
+    },
+    {
+      "id": "fact-information-count",
+      "keyword": "信息不可数",
+      "title": "把 information 理解成“信息们”，英语里通常不能直接加 s",
+      "detail": "需要表达一条或两条时，可说 a piece of information 或 two pieces of information，而不是 informations。",
+      "source": "https://dictionary.cambridge.org/grammar/british-grammar/nouns-uncountable-and-countable",
+      "topic": "语言与学习"
+    },
+    {
+      "id": "fact-for-since",
+      "keyword": "时长起点",
+      "title": "for two years 和 since 2024 分别交代不同信息",
+      "detail": "for 后面是持续多久，since 后面是从哪个时点开始。中文都可能翻成“已经……了”，英文不能随便互换。",
+      "source": "https://dictionary.cambridge.org/us/grammar/british-grammar/for-or-since",
+      "topic": "语言与学习"
+    },
+    {
+      "id": "fact-hear-listen",
+      "keyword": "听见听取",
+      "title": "hear 和 listen to 都叫“听”，但用力方向不同",
+      "detail": "hear 常指声音进入耳朵；listen to 强调把注意力放到声音上。I heard it 不等于 I listened to it。",
+      "source": "https://dictionary.cambridge.org/uk/grammar/british-grammar/word-choice-listen-listen-to-or-hear",
+      "topic": "语言与学习"
+    },
+    {
+      "id": "fact-watch-see",
+      "keyword": "看到观看",
+      "title": "see、look at 和 watch 不是三个可以互换的“看”",
+      "detail": "see 偏向看见；look at 是有意把目光转过去；watch 是持续留意正在发生或变化的东西。",
+      "source": "https://dictionary.cambridge.org/uk/grammar/british-grammar/word-choice-look-look-at-see-or-watch",
+      "topic": "语言与学习"
+    },
+    {
+      "id": "fact-do-make",
+      "keyword": "做与造",
+      "title": "同样是“做”，英语会在活动和产物之间作词汇区分",
+      "detail": "例如 do homework 和 make a cake。规律能帮你起步，但最后要把典型搭配当作整块记。",
+      "source": "https://dictionary.cambridge.org/grammar/british-grammar/do-or-make",
+      "topic": "语言与学习"
+    },
+    {
+      "id": "fact-regret-pattern",
+      "keyword": "后悔告知",
+      "title": "regret doing 和 regret to do，换个形式可能换了意思",
+      "detail": "regret doing 常是对已经做过的事后悔；regret to say 常用来引出接下来不得不告知的坏消息。",
+      "source": "https://dictionary.cambridge.org/uk/grammar/british-grammar/verbs-followed-by-ing-or-to-infinitive",
+      "topic": "语言与学习"
+    },
+    {
+      "id": "fact-perfect-recent",
+      "keyword": "现在关联",
+      "title": "现在完成时不是“比一般过去时更正式”",
+      "detail": "它让说话人把过去事件和现在联系起来；说明确已结束的过去时间，常用一般过去时而不是现在完成时。",
+      "source": "https://dictionary.cambridge.org/us/grammar/british-grammar/present-perfect-simple-i-have-worked",
+      "topic": "语言与学习"
+    },
+    {
+      "id": "fact-british-american",
+      "keyword": "英美语法",
+      "title": "英式和美式英语的差别不只有拼写",
+      "detail": "例如表达刚完成的事时，英式常用现在完成时，美式较常接受一般过去时。看到两个版本不必先判一个错。",
+      "source": "https://dictionary.cambridge.org/uk/grammar/british-grammar/british-english",
+      "topic": "语言与学习"
+    },
+    {
+      "id": "fact-retrieval-practice",
+      "keyword": "主动提取",
+      "title": "看答案看懂了，和隔一会儿自己答出来，是两次不同的测试",
+      "detail": "提取练习要求先从记忆找答案，再核对。重复看笔记训练熟悉感，但不能同样检验能否独立提取。",
+      "source": "https://www.apa.org/ed/precollege/undergrad/college-teaching-guide.pdf",
+      "topic": "语言与学习"
+    },
+    {
+      "id": "fact-spaced-practice",
+      "keyword": "间隔练习",
+      "title": "同样的练习次数，全部挤在一次未必记得一样久",
+      "detail": "美国心理学会给教师的指南建议把练习分散到不同时间；刚学完的测验做得好，并不保证长期保留。",
+      "source": "https://www.apa.org/ed/schools/teaching-learning/top-twenty-principles.pdf",
+      "topic": "语言与学习"
+    },
+    {
+      "id": "fact-mother-language",
+      "keyword": "母语教学",
+      "title": "母语教学和学习第二语言不是非此即彼",
+      "detail": "联合国教科文组织倡导有计划的多语教育，可以先以学习者懂得的语言建立基础，再逐步引入其他语言。",
+      "source": "https://www.unesco.org/en/languages-education/need-know?hub=67098",
+      "topic": "语言与学习"
+    },
+    {
+      "id": "fact-ice-float",
+      "keyword": "冰会浮",
+      "title": "水结成冰以后，密度反而变低",
+      "detail": "冰的体积相对同质量的液态水更大，密度较低，因此浮在表面；这和不少其他物质凝固时的表现不同。",
+      "source": "https://www.usgs.gov/water-science-school/science/water-density",
+      "topic": "自然与日常"
+    },
+    {
+      "id": "fact-water-four",
+      "keyword": "密度峰值",
+      "title": "纯水不是越冷越密，在约 4°C 时反而最密",
+      "detail": "低于约 4°C 后继续降温，纯水密度开始下降。湖面可以先结冰，底部仍保有液态水。",
+      "source": "https://www.usgs.gov/water-science-school/science/water-density",
+      "topic": "自然与日常"
+    },
+    {
+      "id": "fact-water-capillary",
+      "keyword": "毛细现象",
+      "title": "纸巾的一角碰到水，水能自己沿纸纤维往上爬",
+      "detail": "水会贴附在纤维和狭小通道表面，分子之间也相互吸引，这两种作用共同形成毛细现象。",
+      "source": "https://www.usgs.gov/water-science-school/science/capillary-action-and-water",
+      "topic": "自然与日常"
+    },
+    {
+      "id": "fact-water-surface",
+      "keyword": "水面张力",
+      "title": "有些小昆虫能踩在水面上，不是因为水面变固体",
+      "detail": "水分子之间的吸引形成表面张力；足部接触方式和昆虫体重也影响它会不会破开水面。",
+      "source": "https://www.usgs.gov/water-science-school/properties-water",
+      "topic": "自然与日常"
+    },
+    {
+      "id": "fact-water-river",
+      "keyword": "河流补给",
+      "title": "没下雨的时候，河流还可能靠地下水继续流",
+      "detail": "有些河段由地下水补给。有些反过来向地下漏水，同一条河的不同河段也可以不同。",
+      "source": "https://www.usgs.gov/water-science-school/science/rivers-contain-groundwater",
+      "topic": "自然与日常"
+    },
+    {
+      "id": "fact-water-transpiration",
+      "keyword": "叶片蒸腾",
+      "title": "树叶可以把根从土里吸来的水送回大气",
+      "detail": "植物蒸腾是陆地水循环的一环；不只有水面蒸发，叶片也在向空气释放水汽。",
+      "source": "https://www.usgs.gov/water-science-school/science/evapotranspiration-and-water-cycle",
+      "topic": "自然与日常"
+    },
+    {
+      "id": "fact-coral-animal",
+      "keyword": "珊瑚动物",
+      "title": "珊瑚看起来像植物，但珊瑚虫是动物",
+      "detail": "不少造礁珊瑚由许多小小的珊瑚虫组成。它们可能与藻共生，但共生对象是藻，不等于珊瑚虫本身是植物。",
+      "source": "https://oceanservice.noaa.gov/facts/coral.html",
+      "topic": "自然与日常"
+    },
+    {
+      "id": "fact-coral-bleach",
+      "keyword": "白化非死",
+      "title": "白化的珊瑚不一定已经死了",
+      "detail": "压力过大时，一些珊瑚会失去共生藻，颜色变白。如果压力及时缓解，部分珊瑚能恢复，但持续压力会提高死亡风险。",
+      "source": "https://oceanservice.noaa.gov/facts/coral_bleach.html",
+      "topic": "自然与日常"
+    },
+    {
+      "id": "fact-shark-cartilage",
+      "keyword": "鲨鱼软骨",
+      "title": "鲨鱼不是没有骨架，而是骨架主要由软骨构成",
+      "detail": "它不像许多常见鱼有典型的硬骨骨架。鲨鱼仍然有坚硬的牙齿，不能从骨架类型推出牙齿也软。",
+      "source": "https://www.fisheries.noaa.gov/feature-story/12-shark-facts-may-surprise-you",
+      "topic": "自然与日常"
+    },
+    {
+      "id": "fact-shark-electric",
+      "keyword": "感应微电",
+      "title": "鲨鱼能感知其他生物发出的微弱电信号",
+      "detail": "一些鲨鱼利用头部附近的感电器官探测周围微小电场，包括猎物肌肉活动产生的信号。",
+      "source": "https://www.fisheries.noaa.gov/national/outreach-and-education/fun-facts-about-shocking-sharks",
+      "topic": "自然与日常"
+    },
+    {
+      "id": "fact-vanilla-orchid",
+      "keyword": "香草是兰",
+      "title": "做香草味的天然香草，原料来自兰科植物",
+      "detail": "香荚兰是热带攀缘兰。用作调味原料的是经过处理的果实，俗称香草豆荚，并不是它的花。",
+      "source": "https://www.kew.org/plants/vanilla",
+      "topic": "自然与日常"
+    },
+    {
+      "id": "fact-freezing-microbes",
+      "keyword": "冷冻非灭",
+      "title": "冷冻食物不等于给食物灭菌",
+      "detail": "低温能抑制微生物生长，但不会保证全部被杀死。解冻后条件恢复时，幸存的微生物仍能增殖。",
+      "source": "https://extension.umn.edu/food/preparing/cooking-at-home/food-preservation/freezing",
+      "topic": "自然与日常"
+    },
+    {
+      "id": "fact-blanch-before-freeze",
+      "keyword": "蔬菜预焯",
+      "title": "有些菜冷冻前要焯水，主要不是为了把菜煮熟",
+      "detail": "短时加热能减慢或停止使颜色、风味和质地变差的酶活动；焯过一般还要尽快冷却。",
+      "source": "https://extension.umn.edu/food/preparing/cooking-at-home/food-preservation/blanching-vegetables",
+      "topic": "自然与日常"
+    },
+    {
+      "id": "fact-freeze-dry",
+      "keyword": "冻干原理",
+      "title": "冻干的关键，是让冰跳过融化这一步",
+      "detail": "真空和适量热量帮助冰直接升华成水蒸气，之后再去除剩余水分；它和把湿食物直接拿去晒干并不一样。",
+      "source": "https://extension.umn.edu/food/preparing/cooking-at-home/food-preservation/freeze-drying",
+      "topic": "自然与日常"
+    }
+  ]
+}
