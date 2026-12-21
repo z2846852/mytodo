@@ -142,6 +142,15 @@ def execution(env):
     return child
 
 
+def mask_runner_password(env, out):
+    if env.get("GITHUB_ACTIONS") != "true":
+        return
+    # The runner consumes this control record, not a log message. The dynamic
+    # JSON secret's original masking does not mask its independently used fields.
+    password = env["MYTODO_KEY_PASSWORD"].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    print("::add-mask::" + password, file=out, flush=True)
+
+
 def main():
     try:
         if sys.argv[1:] == ["select"]:
@@ -151,6 +160,7 @@ def main():
                     out.write(f"{key}={value}\n")
         elif sys.argv[1:] == ["exec-release"]:
             child = execution(dict(os.environ))
+            mask_runner_password(child, sys.stdout)
             os.execvpe("bash", ["bash", "scripts/build_todo_release.sh"], child)
         else:
             raise SigningError("Invalid My Todo signing operation")

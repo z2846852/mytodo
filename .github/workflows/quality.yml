@@ -81,6 +81,43 @@ jobs:
           badging="$("$tools/aapt" dump badging MyTodo-QA-ONLY.apk)"
           grep -Fq "package: name='com.z2846852.mytodo.qa'" <<< "$badging"
           grep -Fxq "application-label:'My Todo QA'" <<< "$badging"
+      - name: Fetch the exact QA My Plan signing producer
+        if: github.ref == 'refs/heads/qa/mytodo-signing-slot' && github.repository == 'z2846852/mytodo'
+        uses: actions/checkout@v4
+        with:
+          repository: z2846852/myplan
+          ref: b1fbea9f2a649d4323cf32ddf720c73d1fba5339
+          path: myplan-synthetic-producer-source
+          persist-credentials: false
+          sparse-checkout: app/src/main/java/com/z2846852/mydev/TodoSigningBundle.java
+          sparse-checkout-cone-mode: false
+      - name: Prove hosted My Plan payload to pinned My Todo QA APK
+        if: github.ref == 'refs/heads/qa/mytodo-signing-slot' && github.repository == 'z2846852/mytodo'
+        run: |
+          set +x
+          set -euo pipefail
+          umask 077
+          scratch="$(mktemp -d "$RUNNER_TEMP/todo-slot-proof.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          maven="$scratch/deps"
+          mkdir -p "$maven" "$scratch/classes"
+          fetch() {
+            local artifact="$1" checksum="$2"
+            local dest="$maven/$artifact-1.87.jar"
+            curl --proto '=https' --fail --location --silent --show-error --retry 3 \
+              "https://repo.maven.apache.org/maven2/org/bouncycastle/$artifact/1.87/$artifact-1.87.jar" \
+              --output "$dest"
+            printf '%s  %s\n' "$checksum" "$dest" | sha256sum -c -
+          }
+          fetch bcpkix-jdk15to18 c7dd4f507217399a0c7bb9737e4521077ce80a445f2752d83988ae08ece9a91d
+          fetch bcprov-jdk15to18 0f1ae1e90adbdf1804f53c5bd3b5e43085ae367c0bd82f1035911a810d9e796d
+          fetch bcutil-jdk15to18 103a4bd0665d328ead3e52488f52e21a3ab01f0c0937c3c4ffdf8eefb8c93df3
+          producer=myplan-synthetic-producer-source/app/src/main/java/com/z2846852/mydev/TodoSigningBundle.java
+          javac -cp "$maven/*" -d "$scratch/classes" "$producer" scripts/EmitMyPlanSigningFixture.java
+          timeout 90 java -cp "$scratch/classes:$maven/*" com.z2846852.mydev.EmitMyPlanSigningFixture "$scratch"
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK missing}}"
+          tools="$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          python3 scripts/qa_todo_signing_interop.py "$scratch" "$tools" "$PWD/MyTodo-QA-ONLY.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: MyTodo-QA-ONLY

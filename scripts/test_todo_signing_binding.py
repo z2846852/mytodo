@@ -1,4 +1,5 @@
 import base64
+import io
 
 import json
 import os
@@ -78,6 +79,16 @@ class SelectorTest(unittest.TestCase):
             )
             self.assertEqual(p.stdout + p.stderr, "")
             self.assertEqual(result.read_text(), f"mode=v2\nslot_secret=MYTODO_SIGNING_V2_{SLOT}\npin={PIN}\n")
+
+
+class RunnerMaskTest(unittest.TestCase):
+    def test_components_are_masked_before_worker_only_on_github_runner(self):
+        ordinary = io.StringIO()
+        binding.mask_runner_password(env(MYTODO_KEY_PASSWORD="not-a-real-sensitive-value"), ordinary)
+        self.assertEqual(ordinary.getvalue(), "")
+        runner = io.StringIO()
+        binding.mask_runner_password(env(GITHUB_ACTIONS="true", MYTODO_KEY_PASSWORD="test%\r\n::literal"), runner)
+        self.assertEqual(runner.getvalue(), "::add-mask::test%25%0D%0A::literal\n")
 
 
 class BundleTest(unittest.TestCase):
