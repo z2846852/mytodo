@@ -367,7 +367,7 @@ internal object TodoMigration {
                 .put("confirmed", JSONObject(HorizonHistory.encode(merged.horizonConfirmed)))
                 .put("seen",merged.horizonRemoteSeen).toString())
             if (merged.horizonCatalog != old.horizonCatalog) merged.horizonCatalog?.let {
-                edit.putString("facts_catalog_v1",encodeHorizonCatalog(it))
+                edit.putString("facts_catalog_v1",encodeHorizonCatalog(it)).putBoolean("facts_catalog_verified_remote_v2", false)
             }
             check(edit.commit()) { "本机茧房保存失败，可重试" }
         }

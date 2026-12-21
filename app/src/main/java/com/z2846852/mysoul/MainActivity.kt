@@ -42,20 +42,26 @@ class MainActivity : Activity() {
     private val bootApp get() = application as ThinkApp
     private lateinit var body: LinearLayout
     private var screen = 0
-    private var token = ""
+    @Volatile private var token = ""
     private var vaultError = false
     private var txtPage: TxtShelfPage? = null
     private var txtSource: TxtSource? = null
     private var ready = false
     private var archiving = false
     private var migrationReading = false
-    private var includeCompleted = false
+    private var todoHistory: AlertDialog? = null
+    private var historyFilter: TodoStatus? = null
+    private var actionSyncing = false
+    private var actionSyncMessage = ""
+    private var actionSyncSummary: TextView? = null
+    private var quickDraft = ""
     private var homeScroll: ScrollView? = null
     private val qaBuild get() = packageName.endsWith(".qa")
 
     override fun onCreate(state: Bundle?) {
         val discard = bootApp.discardSavedState()
         super.onCreate(if (discard) null else state)
+        quickDraft = if (discard) "" else state?.getString("quick_action_draft").orEmpty()
         updater.recordInstalledVersion()
         token = runCatching { vault.read("pat").orEmpty() }.getOrElse { vaultError = true; "" }
         val next = intent.getStringExtra(ThinkTabChrome.MAIN_EXTRA)?.takeIf(ThinkLastTab::valid)
@@ -64,6 +70,7 @@ class MainActivity : Activity() {
         show(ThinkLastTab.mainIndex(entry))
         ready = true
         bootApp.uiReady()
+        syncActionHistory()
         if (entry in setOf(ThinkLastTab.BACKUP, ThinkLastTab.COMPUTER) && state == null) ThinkTabChrome.open(this, entry)
         from?.let { settings(it) }
         intent.removeExtra(ThinkTabChrome.MAIN_EXTRA)
@@ -91,6 +98,11 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         if (txtPage?.back() == true) return
         if (screen != 0) show(0) else super.onBackPressed()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("quick_action_draft", quickDraft)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onDestroy() {
@@ -132,6 +144,7 @@ class MainActivity : Activity() {
     private fun show(next: Int, scrollAt: Int = 0) {
         txtPage?.close()
         txtPage = null
+        actionSyncSummary = null
         screen = next.takeIf { it in listOf(0, 6, 7) } ?: 0
         ThinkLastTab.save(this, ThinkLastTab.main(screen))
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(colors.bg) }
@@ -188,6 +201,66 @@ class MainActivity : Activity() {
     }
 
     private fun home() {
+        val daily = section(body, "待办")
+        val capture = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val title = EditText(this).apply {
+            isSingleLine = true
+            hint = "记一件要做的事"
+            contentDescription = "快速添加待办标题"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+            filters = arrayOf(android.text.InputFilter.LengthFilter(TodoTaskList.MAX_TITLE))
+            minimumHeight = dp(48)
+            setText(quickDraft)
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    quickDraft = s?.toString().orEmpty()
+                }
+                override fun afterTextChanged(s: android.text.Editable?) {}
+            })
+        }
+        capture.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
+        fun add() {
+            if (title.text.toString().isBlank()) { title.error = "请输入待办标题"; return }
+            runCatching { tasks.capture(title.text.toString()) }.onSuccess {
+                getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                    ?.hideSoftInputFromWindow(title.windowToken, 0)
+                title.setText("")
+                refreshHome()
+            }.onFailure { title.error = "未保存，原稿保留，请重试" }
+        }
+        title.setOnEditorActionListener { _, action, _ ->
+            if (action == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) { add(); true } else false
+        }
+        capture.addView(ThinkTabChrome.tap(this, "添加", "添加待办") { add() }, LinearLayout.LayoutParams(dp(58), dp(48)))
+        daily.addView(capture)
+        val data = runCatching { tasks.state() }.getOrElse {
+            label(daily, "本机清单无法读取，原内容未改动。")
+            return
+        }
+        val open = data.tasks.filter { it.status == TodoStatus.OPEN }
+        val history = data.tasks.size - open.size
+        actionSyncSummary = label(daily, "待办 " + open.size + if (data.pending.isEmpty()) "" else " · " + actionStatus(data.pending.size))
+        if (open.isEmpty()) label(daily, "现在没有待办。")
+        open.forEach { task ->
+            val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; minimumHeight = dp(48); gravity = Gravity.CENTER_VERTICAL
+                isClickable = true; isFocusable = true
+                contentDescription = "打开待办：" + task.title
+                setOnClickListener { editTask(task) }
+            }
+            label(item, task.title, 16f)
+            if (task.note.isNotBlank()) label(item, task.note, 12f).apply {
+                maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+            row.addView(item, LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(ThinkTabChrome.tap(this, "结果", "回填待办结果：" + task.title) { editTask(task) },
+                LinearLayout.LayoutParams(dp(55), dp(48)))
+            daily.addView(row)
+        }
+        button(daily, "行动历史 · " + history) { showTodoHistory() }
         val tools = section(body, "常用入口")
         val first = LinearLayout(this).also { tools.addView(it) }
         shortcut(first, "备份") { ThinkTabChrome.open(this, ThinkLastTab.BACKUP) }
@@ -196,56 +269,162 @@ class MainActivity : Activity() {
         val second = LinearLayout(this).also { tools.addView(it) }
         shortcut(second, "茧房") { show(6) }
         shortcut(second, "TXT") { show(7) }
-        shortcut(second, "新待办") { editTask() }
-        val daily = section(body, "待做清单")
-        val entries = runCatching { tasks.read() }.getOrElse {
-            label(daily, "本机清单无法读取，原内容未改动。"); emptyList()
-        }
-        val pending = entries.count { !it.done }
-        label(daily, "待做 $pending  ·  已完成 ${entries.size - pending}")
-        for (task in entries.filter { includeCompleted || !it.done }) {
-            val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-            val check = CheckBox(this).apply {
-                isChecked = task.done; text = task.title; setTextColor(colors.text)
-                minHeight = dp(48)
-                setOnCheckedChangeListener { _, done ->
-                    runCatching { tasks.toggle(task.id, done) }.onFailure { toast("未保存"); }
-                    refreshHome()
-                }
-            }
-            row.addView(check, LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(ThinkTabChrome.tap(this, "⋯", "编辑或删除待办：" + task.title) { editTask(task) }, LinearLayout.LayoutParams(dp(48), dp(48)))
-            daily.addView(row)
-        }
-        if (entries.any { it.done }) button(daily, if (includeCompleted) "隐藏已完成" else "显示已完成") {
-            includeCompleted = !includeCompleted; refreshHome()
-        }
-        if (entries.isEmpty()) button(daily, "从文件导入") { pickMigration {} }
+        if (data.tasks.isEmpty()) button(tools, "从文件导入") { pickMigration {} }
         val wishes = section(body, "心愿与实验")
         button(wishes, "心愿待做列表") { showWants() }
-        button(wishes, "研究与实验记录") { ResearchOverview.open(this, prefs, WelfareHistory.catalog(this, prefs)) { } }
+        button(wishes, "研究与实验记录") { ResearchOverview.open(this, prefs, WelfareHistory.catalog(this, prefs)) {} }
         button(wishes, "查看与同步实验记录") { experimentQueue() }
     }
 
-    private fun editTask(task: TodoTask? = null) {
-        val field = EditText(this).apply {
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            hint = "准备做什么？"; setText(task?.title.orEmpty())
-            filters = arrayOf(android.text.InputFilter.LengthFilter(280))
+    private fun editTask(task: TodoTask, fromHistory: Boolean = false) {
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(4), dp(20), dp(10))
         }
-        val dialog = AlertDialog.Builder(this).setTitle(if (task == null) "新待办" else "编辑待办")
-            .setView(field).setNegativeButton("取消", null).setPositiveButton("保存", null).apply {
-                if (task != null) setNeutralButton("删除") { _, _ ->
-                    AlertDialog.Builder(this@MainActivity).setTitle("删除这条待办？").setMessage(task.title)
+        val title = EditText(this).apply {
+            setSingleLine(true); setText(task.title); hint = "待办标题"
+            filters = arrayOf(android.text.InputFilter.LengthFilter(TodoTaskList.MAX_TITLE))
+        }
+        form.addView(title)
+        val states = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
+        val buttons = TodoStatus.entries.associateWith { status ->
+            RadioButton(this).apply { id = View.generateViewId(); text = status.label; minHeight = dp(48) }
+                .also { states.addView(it) }
+        }
+        states.check(requireNotNull(buttons[task.status]).id)
+        form.addView(states)
+        val note = EditText(this).apply {
+            hint = "备注（选填）"; setText(task.note)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 2; maxLines = 5; gravity = Gravity.TOP
+            filters = arrayOf(android.text.InputFilter.LengthFilter(TodoTaskList.MAX_NOTE))
+        }
+        form.addView(note)
+        val dialog = AlertDialog.Builder(this).setTitle("回填结果")
+            .setView(ScrollView(this).apply { addView(form) }).setNegativeButton("取消", null)
+            .setPositiveButton("保存", null).apply {
+                if (task.status == TodoStatus.OPEN) setNeutralButton("删除待办") { _, _ ->
+                    AlertDialog.Builder(this@MainActivity).setTitle("删除本机待办？")
+                        .setMessage("已归档的行动历史不会删除。")
                         .setNegativeButton("取消", null).setPositiveButton("删除") { _, _ ->
-                            runCatching { tasks.remove(task.id) }.onFailure { toast("未删除") }; show(0)
+                            runCatching { tasks.removeOpen(task.id) }.onFailure { toast("未删除") }
+                            refreshHome()
                         }.show()
                 }
             }.create()
         dialog.show()
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            runCatching { tasks.save(task?.id, field.text.toString()) }.onSuccess { dialog.dismiss(); show(0) }
-                .onFailure { field.error = "未保存，请填写标题并重试" }
+            if (title.text.toString().isBlank()) { title.error = "请输入待办标题"; return@setOnClickListener }
+            val status = buttons.entries.single { it.value.id == states.checkedRadioButtonId }.key
+            runCatching { tasks.update(task.id, title.text.toString(), note.text.toString(), status) }
+                .onSuccess {
+                    dialog.dismiss()
+                    refreshHome()
+                    if (fromHistory) showTodoHistory()
+                    syncActionHistory()
+                }.onFailure { toast("未保存，原内容和当前输入保留") }
+        }
+    }
+
+    private fun actionArchiveEnabled() = prefs.getBoolean("todo_action_history_opt_in_v1", false)
+    private fun actionStatus(pending: Int): String = when {
+        actionSyncing -> pending.toString() + " 待同步 · 正在同步"
+        pending == 0 -> "没有待同步记录"
+        qaBuild -> pending.toString() + " 待同步 · QA 版仅保留本机"
+        token.isBlank() -> pending.toString() + " 待同步 · 未配置私有 My Diary"
+        !actionArchiveEnabled() -> pending.toString() + " 待同步 · 尚未开启"
+        actionSyncMessage.isNotBlank() -> pending.toString() + " 待同步 · " + actionSyncMessage
+        else -> pending.toString() + " 待同步"
+    }
+
+    private fun showTodoHistory() {
+        todoHistory?.dismiss()
+        val data = runCatching { tasks.state() }.getOrElse { toast("历史暂时无法读取，原数据保留"); return }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, dp(14), dp(8))
+        }
+        label(panel, actionStatus(data.pending.size))
+        val kinds = LinearLayout(this).also { panel.addView(it) }
+        shortcut(kinds, if (historyFilter == null) "✓ 全部" else "全部") { historyFilter = null; showTodoHistory() }
+        shortcut(kinds, if (historyFilter == TodoStatus.DONE) "✓ 已完成" else "已完成") {
+            historyFilter = TodoStatus.DONE; showTodoHistory()
+        }
+        shortcut(kinds, if (historyFilter == TodoStatus.CLOSED) "✓ 未完成" else "未完成") {
+            historyFilter = TodoStatus.CLOSED; showTodoHistory()
+        }
+        val rows = data.tasks.filter { it.status != TodoStatus.OPEN && (historyFilter == null || historyFilter == it.status) }
+            .sortedByDescending { it.updatedAt ?: 0 }
+        if (rows.isEmpty()) label(panel, "这个状态暂时没有记录。")
+        val date = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+        rows.forEach { item ->
+            val changed = item.resolvedAt?.let { date.format(java.util.Date(it)) } ?: "没有记录时间"
+            val pending = if (data.pending.any { it.task.id == item.id }) " · 待同步" else ""
+            button(panel, item.title + "\n" + item.status.label + " · " + changed + pending) {
+                todoHistory?.dismiss()
+                editTask(item, fromHistory = true)
+            }.apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(4), dp(10), dp(4)) }
+        }
+        if (data.pending.isNotEmpty() && !qaBuild) {
+            button(panel, if (actionArchiveEnabled()) "同步私有 My Diary" else "开启行动历史同步") {
+                if (actionArchiveEnabled()) {
+                    if (token.isBlank()) { todoHistory?.dismiss(); settings() } else syncActionHistory()
+                } else configureActionHistory()
+            }
+        }
+        val d = AlertDialog.Builder(this).setTitle("行动历史")
+            .setView(ScrollView(this).apply { addView(panel) }).setPositiveButton("关闭", null).create()
+        todoHistory = d
+        d.setOnDismissListener { if (todoHistory === d) todoHistory = null }
+        d.show()
+    }
+
+    private fun configureActionHistory() {
+        if (qaBuild) { toast("QA 版不会写入个人仓库"); return }
+        val enabled = actionArchiveEnabled()
+        AlertDialog.Builder(this).setTitle(if (enabled) "关闭行动历史自动同步？" else "同步行动历史到私有 My Diary？")
+            .setMessage(if (enabled) "只暂停后续同步，已经保存和待同步的记录都保留。"
+                else "仅同步已回填的行动结果、备注和相关状态变化，不上传待办草稿；单独存放，不混入日记正文。未联网或没有授权时先保存在本机。")
+            .setNegativeButton("取消", null).setPositiveButton(if (enabled) "关闭自动同步" else "开启") { _, _ ->
+                if (!prefs.edit().putBoolean("todo_action_history_opt_in_v1", !enabled).commit()) {
+                    toast("设置没有保存，请重试"); return@setPositiveButton
+                }
+                if (screen == 0) refreshHome()
+                if (todoHistory?.isShowing == true) showTodoHistory()
+                if (!enabled) syncActionHistory()
+            }.show()
+    }
+
+    private fun updateActionSyncSummary() {
+        val data = runCatching { tasks.state() }.getOrNull() ?: return
+        val extra = if (data.pending.isEmpty()) "" else " · " + actionStatus(data.pending.size)
+        actionSyncSummary?.text = "待办 " + data.tasks.count { it.status == TodoStatus.OPEN } + extra
+    }
+
+    private fun syncActionHistory() {
+        val credentials = token
+        if (qaBuild || actionSyncing || !actionArchiveEnabled() || credentials.isBlank()) return
+        val records = runCatching { tasks.state().pending.take(20) }.getOrNull().orEmpty()
+        if (records.isEmpty()) return
+        actionSyncing = true
+        actionSyncMessage = ""
+        updateActionSyncSummary()
+        if (todoHistory?.isShowing == true) showTodoHistory()
+        executor.execute {
+            val result = runCatching {
+                val remote = TodoHistoryCloud(applicationContext, credentials)
+                for (record in records) {
+                    if (!actionArchiveEnabled() || credentials != token) break
+                    remote.append(record)
+                    tasks.acknowledge(record.id)
+                }
+            }
+            runOnUiThread {
+                actionSyncing = false
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                actionSyncMessage = if (result.isSuccess) "" else "同步未确认，可重试"
+                updateActionSyncSummary()
+                if (todoHistory?.isShowing == true) showTodoHistory()
+            }
         }
     }
 
@@ -314,6 +493,10 @@ class MainActivity : Activity() {
             }
         }
         button(panel, "更新与本机错误日志") { bootApp.showDiagnostics(this) }
+        button(panel, if (actionArchiveEnabled()) "关闭行动历史自动同步" else "开启行动历史同步") {
+            dialog?.dismiss()
+            configureActionHistory()
+        }
         label(panel, "私有 My Diary", 18f)
         label(panel, "TXT、茧房和心愿复用原私有资料路径。Todo 不读取 Think 的凭据，需单独授权；本机待办不用登录。")
         val pat = EditText(this).apply {
@@ -341,7 +524,7 @@ class MainActivity : Activity() {
         d.show()
         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val value = pat.text.toString().trim()
-            if (value.isEmpty() || saveCredential(value)) { d.dismiss(); show(screen) }
+            if (value.isEmpty() || saveCredential(value)) { d.dismiss(); show(screen); syncActionHistory() }
         }
     }
 
@@ -456,7 +639,10 @@ class MainActivity : Activity() {
         val state=runCatching{local.state()}.getOrElse{
             label(body,"本机反应历史无法读取，已保留原数据。",14f);return
         }
-        val facts=local.catalog()
+        val facts=runCatching{local.catalog()}.getOrElse{
+            label(body,"已保存的卡片无法读取，原文件保留。",14f)
+            emptyList()
+        }
         val byId=facts.associateBy{it.id}
         val latest=HorizonHistory.latest(state.events)
         val confirmedIds=state.confirmed.mapTo(hashSetOf()){it.id}
@@ -468,6 +654,7 @@ class MainActivity : Activity() {
             gravity=Gravity.CENTER_VERTICAL
         },LinearLayout.LayoutParams(0,dp(48),1f))
         fun choose(){
+            if (ordered.isEmpty()) { toast("现在没有本机记录或已同步卡片"); return }
             AlertDialog.Builder(this).setTitle("茧房 · 全部记录")
                 .setItems(ordered.map{(byId[it.id]?.topic?:it.kind.label)+" · "+it.title}.toTypedArray()){_,index->
                     val n=ordered[index];showHorizonNote(notes,n,byId[n.id])
@@ -486,6 +673,19 @@ class MainActivity : Activity() {
                 .setNegativeButton("取消",null).show()
         },LinearLayout.LayoutParams(dp(38),dp(48)))
         if(horizonMessage.isNotBlank())label(body,horizonMessage,12f)
+        if(state.events.isNotEmpty()) button(body, "标记历史 · " + state.events.size) {
+            val names = ordered.associate { it.id to it.title }
+            val date = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+            AlertDialog.Builder(this).setTitle("标记历史")
+                .setItems(state.events.asReversed().map {
+                    val at = if (it.time > 0) date.format(java.util.Date(it.time)) else "旧版导入"
+                    at + " · " + (names[it.card] ?: "未关联卡片") + " · " + it.value.label
+                }.toTypedArray(), null).setPositiveButton("关闭", null).show()
+        }
+        if (ordered.isEmpty()) {
+            label(body, "暂无本机记录或已同步卡片。", 16f)
+            return
+        }
         val nodes=ordered.mapIndexed{i,n->
             val marks=latest[n.id].orEmpty()
             val f=byId[n.id]
@@ -499,7 +699,6 @@ class MainActivity : Activity() {
         graph=surface
         surface.contentDescription="茧房星图，点击一颗星打开，缩放查看关键词；也可以用列表。"
         body.addView(surface,LinearLayout.LayoutParams(-1,0,1f))
-        label(body,"点星看事实与出处，缩放看关键词",13f)
     }
     private fun showHorizonNote(notes:List<HorizonNote>,note:HorizonNote,fact:HorizonFacts.Entry?,onClose:()->Unit={}){
         val local=HorizonLocal(this)

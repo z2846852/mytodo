@@ -32,26 +32,27 @@ internal object HorizonNotes{
     }
 }
 
-/** Public, sourced starter facts; unrelated to a user's private notes or ratings. */
+/** Private synced cards and exact display-only signatures of former demos. */
 internal object HorizonFacts {
     data class Entry(val id:String,val keyword:String,val title:String,val detail:String,val source:String,val extraSource:String?=null,val topic:String="金钱与制度"){
         fun asNote()=HorizonNote(id,HorizonKind.FACT,title,detail)
     }
-    val entries=listOf(
-        Entry("fact-pension-deposit","养老抵税","个人养老金抵税看缴费，不看是否购买产品",
-            "按现行全国政策，个人养老金实际缴费可在年度限额内扣除。缴费和选产品可以分开；以后领取金额单独按 3% 计税。",
-            "https://app.www.gov.cn/govdata/gov/202412/13/522679/articleNew.html"),
-        Entry("fact-gold-drawdown-2026","黄金破千","交易所金价破千以后，也能跌回八百以内",
-            "上金所 Au99.99 在 2026 年 1 月 23 日收于 1,110.30 元/克，12 月 4 日收于 782.49 元/克。这是同一产品的成交行情，不是首饰挂牌价。",
-            "https://www.sge.com.cn/sjzx/quotation_daily_new?end_date=2026-12-04&start_date=2026-12-04",
-            "https://www.sge.com.cn/sjzx/quotation_daily_new?end_date=2026-01-23&start_date=2026-01-23"),
-        Entry("fact-hk-deposit-price","香港利率","香港银行的定存报价并不是金管局统一规定的",
-            "香港金管局说明，定期存款等零售利率由市场决定，并受银行间资金成本影响。联系汇率会影响货币市场，不等于所有银行必须报同样的定存利率。",
-            "https://www.hkma.gov.hk/eng/smart-consumers/frequently-asked-questions/")
-    )
+    fun visible(cached: List<Entry>, verifiedRemote: Boolean, legacyDemoHashes: Set<String>): List<Entry> =
+        if (verifiedRemote) cached else cached.filterNot { fingerprint(it) in legacyDemoHashes }
+
+    fun fingerprint(entry: Entry): String {
+        val hash = java.security.MessageDigest.getInstance("SHA-256")
+        for (field in listOf(entry.id, entry.keyword, entry.title, entry.detail, entry.source,
+            entry.extraSource.orEmpty(), entry.topic)) {
+            val bytes = field.toByteArray(Charsets.UTF_8)
+            hash.update((bytes.size.toString() + ":").toByteArray(Charsets.US_ASCII))
+            hash.update(bytes)
+        }
+        return hash.digest().joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 255) }
+    }
     fun parse(text:String):List<Entry>{
         val doc=JSONObject(text);require(doc.getInt("schema")==1)
-        val rows=doc.getJSONArray("facts");require(rows.length() in 1..500)
+        val rows=doc.getJSONArray("facts");require(rows.length() <= 500)
         fun url(input:String):String {
             val uri=java.net.URI(input)
             require(uri.scheme=="https"&&!uri.host.isNullOrBlank()&&uri.userInfo==null)
@@ -66,8 +67,6 @@ internal object HorizonFacts {
             }
         }.also{list->require(list.map{it.id}.distinct().size==list.size)}
     }
-    fun find(id:String)=entries.firstOrNull{it.id==id}
-    fun allWith(notes:List<HorizonNote>)=entries.map{it.asNote()}+notes
 }
 
 internal data class HorizonMarks(val known:Boolean=false,val tried:Boolean=false){

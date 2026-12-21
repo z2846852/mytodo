@@ -18,3 +18,5 @@ My Todo 管接下来要做的事；My Think 保留用来回看时间线、日记
 5. 有尚未迁移的记录仍然可以在旧 Think 找回。实验记录只在你主动确认时上传，仍走私有的 data/events/experiment；证据和 IDs 保留。
 
 源码基线：My Think 7ee6655250f6121ae91aad9ad1df5c77d6e6f10f。Android 8.0+。正式发行和 QA 入口请看 [发行规则](docs/todo-release.md)。
+
+在首页直接添加一次性待办；填写结果后在行动历史回看。可以开启独立的私有 My Diary 历史同步，待办草稿不上传。茧房不带演示卡。

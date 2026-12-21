@@ -26,7 +26,7 @@ internal class HorizonCloud(context:Context,private val token:String){
         require(bytes.size<=600_000){"茧房文件超过本版读取限制"}
         return sha to bytes.toString(Charsets.UTF_8)
     }
-    fun catalog():String=get(CATALOG)!!.second.also{HorizonFacts.parse(it)}
+    fun catalog():String?=get(CATALOG,true)?.second?.also{HorizonFacts.parse(it)}
     data class Remote(val sha:String?,val events:List<HorizonEvent>)
     fun read():Remote{
         val row=get(HISTORY,true)

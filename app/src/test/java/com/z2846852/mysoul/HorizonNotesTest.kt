@@ -15,12 +15,14 @@ class HorizonNotesTest{
         }
     }
 
-    @Test fun catalogKeepsUserNotesAndStableSourcedFacts(){
-        val existing=HorizonNote("local",HorizonKind.TRIAL,"练习","一步")
-        assertEquals(HorizonFacts.entries.size+1,HorizonFacts.allWith(listOf(existing)).size)
-        assertEquals(existing,HorizonFacts.allWith(listOf(existing)).last())
-        assertEquals(HorizonFacts.entries.size,HorizonFacts.entries.map{it.id}.toSet().size)
-        check(HorizonFacts.entries.all{it.source.startsWith("https://")})
+    @Test fun hidesExactLegacyDemoWithoutChangingRealCards() {
+        val sample=HorizonFacts.Entry("fact-fixture","样本","示例","旧版示例","https://example.org")
+        val revised=sample.copy(detail="用户修改的同一张")
+        val other=sample.copy(id="fact-user-card")
+        val hashes=setOf(HorizonFacts.fingerprint(sample))
+        assertEquals(listOf(revised,other),HorizonFacts.visible(listOf(sample,revised,other),false,hashes))
+        assertEquals(listOf(sample),HorizonFacts.visible(listOf(sample),true,hashes))
+        assertEquals(emptyList<HorizonFacts.Entry>(),HorizonFacts.parse("{\"schema\":1,\"facts\":[]}"))
     }
 
     @Test fun addingAndEditingDoNotDuplicateAnEntry(){
