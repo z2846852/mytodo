@@ -92,3 +92,41 @@ jobs:
           path: |
             app/build/test-results/
             app/build/reports/
+  action-ui-smoke:
+    # This isolated device has synthetic state only and no credentials.
+    if: github.ref == 'refs/heads/qa/todo-actions'
+    needs: quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: MyTodo-QA-ONLY
+      - name: Launch isolated Android emulator and exercise native actions
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK missing}}"
+          export PATH="$sdk/platform-tools:$sdk/emulator:$PATH"
+          sudo chmod a+rw /dev/kvm
+          "$sdk/cmdline-tools/latest/bin/sdkmanager" 'emulator' 'platform-tools' 'system-images;android-35;google_apis;x86_64'
+          printf 'no\n' | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force \
+            --name todo-actions --package 'system-images;android-35;google_apis;x86_64'
+          mkdir -p ui-evidence
+          "$sdk/emulator/emulator" -avd todo-actions -port 5554 -no-window -no-audio -no-boot-anim \
+            -gpu swiftshader_indirect -no-snapshot > ui-evidence/emulator.log 2>&1 &
+          ep=$!
+          trap 'adb -s emulator-5554 emu kill >/dev/null 2>&1 || true; kill "$ep" 2>/dev/null || true' EXIT
+          timeout 180 adb -s emulator-5554 wait-for-device
+          timeout 180 bash -c 'until [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == 1 ]]; do sleep 3; done'
+          adb -s emulator-5554 shell input keyevent 82
+          adb -s emulator-5554 shell settings put global window_animation_scale 0
+          adb -s emulator-5554 shell settings put global transition_animation_scale 0
+          adb -s emulator-5554 shell settings put global animator_duration_scale 0
+          adb -s emulator-5554 install MyTodo-QA-ONLY.apk
+          python3 scripts/qa_todo_actions_ui.py ui-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: MyTodo-actions-native-smoke
+          path: ui-evidence/
