@@ -61,13 +61,13 @@ jobs:
             prior="$RUNNER_TEMP/previous-mytodo"
             mkdir -p "$prior"
             gh release download "$latest" --repo "$GH_REPO" --pattern MyTodo-release.apk --dir "$prior"
-            python3 scripts/verify_apk_signer.py --apksigner "$tools/apksigner" --expected "$expected" "$prior/MyTodo-release.apk"
+            java --class-path "$tools/lib/apksigner.jar" scripts/VerifyTodoApk.java "$expected" "$prior/MyTodo-release.apk"
           fi
           unset GH_TOKEN
           gradle :app:assembleRelease --no-daemon "-PtodoVersion=$GITHUB_RUN_NUMBER"
           unset MYTODO_KEY_PASSWORD
           cp app/build/outputs/apk/release/app-release.apk MyTodo-release.apk
-          python3 scripts/verify_apk_signer.py --apksigner "$tools/apksigner" --expected "$expected" MyTodo-release.apk
+          java --class-path "$tools/lib/apksigner.jar" scripts/VerifyTodoApk.java "$expected" MyTodo-release.apk
           badging="$("$tools/aapt" dump badging MyTodo-release.apk)"
           grep -Fq "package: name='com.z2846852.mytodo' versionCode='$GITHUB_RUN_NUMBER' versionName='0.1.$GITHUB_RUN_NUMBER'" <<< "$badging"
           grep -Fxq "application-label:'My Todo'" <<< "$badging"

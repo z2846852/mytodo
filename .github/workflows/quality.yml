@@ -35,8 +35,6 @@ jobs:
         run: python3 vendor/mykit/scripts/check_update_version_contract.py --updater vendor/mykit/mykit/src/main/java/com/z2846852/mykit/UpdateManager.kt --host app/src/main/java/com/z2846852/mysoul/MainActivity.kt
       - name: Verify bundled Cocoon fact deck
         run: python3 scripts/check-cocoon-catalog.py
-      - name: Test fixed-signer output formats and fail-closed pinning
-        run: python3 -m unittest discover -s scripts -p 'test_verify_apk_signer.py'
       - run: gradle :app:testDebugUnitTest :app:lintDebug :mykit:testDebugUnitTest --no-daemon
       - name: Build an isolated QA-only APK
         run: |
@@ -45,17 +43,42 @@ jobs:
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK missing}}"
           tools="$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
           apk=app/build/outputs/apk/debug/app-debug.apk
-          qa_fingerprint="$(keytool -exportcert -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | sha256sum | cut -d ' ' -f 1)"
-          python3 scripts/verify_apk_signer.py --apksigner "$tools/apksigner" --expected "$qa_fingerprint" "$apk"
+          # The SDK/AGP debug keystore home varies on runners; never depend on it.
+          # Re-sign the isolated package using a throwaway, independently pinned QA key.
+          scratch="$(mktemp -d "$RUNNER_TEMP/mytodo-qa.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          umask 077
+          export TODO_QA_KEY_PASSWORD="$(openssl rand -hex 24)"
+          keytool -genkeypair -storetype PKCS12 -keystore "$scratch/qa.p12" -alias qa \
+            -keyalg RSA -keysize 2048 -sigalg SHA256withRSA -validity 7 \
+            -dname 'CN=My Todo QA-only CI fixture' -storepass:env TODO_QA_KEY_PASSWORD
+          keytool -exportcert -storetype PKCS12 -keystore "$scratch/qa.p12" -alias qa \
+            -storepass:env TODO_QA_KEY_PASSWORD -file "$scratch/qa.der"
+          qa_fingerprint="$(sha256sum "$scratch/qa.der" | cut -d ' ' -f 1)"
+          "$tools/apksigner" sign --ks "$scratch/qa.p12" --ks-type PKCS12 --ks-key-alias qa \
+            --ks-pass env:TODO_QA_KEY_PASSWORD --key-pass env:TODO_QA_KEY_PASSWORD \
+            --v4-signing-enabled false --out MyTodo-QA-ONLY.apk "$apk"
+          unset TODO_QA_KEY_PASSWORD
+          check() {
+            java --class-path "$tools/lib/apksigner.jar" scripts/VerifyTodoApk.java "$1" "$2"
+          }
+          check "$qa_fingerprint" MyTodo-QA-ONLY.apk
           wrong_pin="$(printf '%064d' 0)"
-          if python3 scripts/verify_apk_signer.py --apksigner "$tools/apksigner" --expected "$wrong_pin" "$apk"; then
+          if check "$wrong_pin" MyTodo-QA-ONLY.apk >"$scratch/wrong.log" 2>&1; then
             echo 'QA verification accepted a different certificate'
             exit 1
           fi
-          badging="$("$tools/aapt" dump badging "$apk")"
+          grep -Fxq 'APK signing certificate does not match the configured My Todo signer' "$scratch/wrong.log"
+          echo 'QA proof: a different certificate pin was rejected'
+          head -c 512 MyTodo-QA-ONLY.apk > "$scratch/incomplete.apk"
+          if check "$qa_fingerprint" "$scratch/incomplete.apk"; then
+            echo 'QA verification accepted a truncated APK'
+            exit 1
+          fi
+          echo 'QA proof: a truncated APK was rejected'
+          badging="$("$tools/aapt" dump badging MyTodo-QA-ONLY.apk)"
           grep -Fq "package: name='com.z2846852.mytodo.qa'" <<< "$badging"
           grep -Fxq "application-label:'My Todo QA'" <<< "$badging"
-          cp "$apk" MyTodo-QA-ONLY.apk
       - uses: actions/upload-artifact@v4
         with:
           name: MyTodo-QA-ONLY
