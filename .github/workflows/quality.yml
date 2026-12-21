@@ -1,7 +1,7 @@
 name: My Todo independent quality
 on:
   push:
-    branches: [main, qa/mytodo-split]
+    branches: [main, qa/mytodo-split, qa/mytodo-signing-slot]
     paths-ignore: ['data/**']
   pull_request:
     branches: [main]
@@ -35,6 +35,8 @@ jobs:
         run: python3 vendor/mykit/scripts/check_update_version_contract.py --updater vendor/mykit/mykit/src/main/java/com/z2846852/mykit/UpdateManager.kt --host app/src/main/java/com/z2846852/mysoul/MainActivity.kt
       - name: Verify bundled Cocoon fact deck
         run: python3 scripts/check-cocoon-catalog.py
+      - name: Verify My Plan signing binding and fail-closed legacy selection with synthetic inputs
+        run: python3 -m unittest discover -s scripts -p 'test_todo_signing_binding.py'
       - run: gradle :app:testDebugUnitTest :app:lintDebug :mykit:testDebugUnitTest --no-daemon
       - name: Build an isolated QA-only APK
         run: |

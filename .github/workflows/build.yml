@@ -10,8 +10,29 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  signing_binding:
+    if: github.repository == 'z2846852/mytodo' && github.repository_id == '1505253177' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.resolve.outputs.mode }}
+      slot_secret: ${{ steps.resolve.outputs.slot_secret }}
+      pin: ${{ steps.resolve.outputs.pin }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve exactly one signing binding
+        id: resolve
+        env:
+          MYTODO_REPO: ${{ github.repository }}
+          MYTODO_REPO_ID: ${{ github.repository_id }}
+          MYTODO_REF: ${{ github.ref }}
+          MYTODO_SIGNING_SLOT_V2: ${{ vars.MYTODO_SIGNING_SLOT_V2 }}
+          MYTODO_LEGACY_CERT_PIN: ${{ vars.MYTODO_SIGNER_SHA256 }}
+          MYTODO_LEGACY_KEY_PRESENT: ${{ secrets.MYTODO_KEYSTORE_B64 != '' }}
+          MYTODO_LEGACY_PASSWORD_PRESENT: ${{ secrets.MYTODO_KEY_PASSWORD != '' }}
+        run: python3 scripts/todo_signing_binding.py select
   apk:
-    if: github.repository == 'z2846852/mytodo' && github.ref == 'refs/heads/main'
+    if: github.repository == 'z2846852/mytodo' && github.repository_id == '1505253177' && github.ref == 'refs/heads/main'
+    needs: signing_binding
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -29,49 +50,32 @@ jobs:
           [[ -f "$sdk/platforms/android-35/android.jar" ]] || "$sdk/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35"
       - name: Verify My Kit installed version update contract
         run: python3 vendor/mykit/scripts/check_update_version_contract.py --updater vendor/mykit/mykit/src/main/java/com/z2846852/mykit/UpdateManager.kt --host app/src/main/java/com/z2846852/mysoul/MainActivity.kt
-      - name: Build and verify fixed-signer APK
+      - name: Build and verify using the legacy fixed signer
+        if: needs.signing_binding.outputs.mode == 'legacy'
         env:
-          MYTODO_KEYSTORE_B64: ${{ secrets.MYTODO_KEYSTORE_B64 }}
-          MYTODO_KEY_PASSWORD: ${{ secrets.MYTODO_KEY_PASSWORD }}
-          MYTODO_SIGNER_SHA256: ${{ vars.MYTODO_SIGNER_SHA256 }}
+          MYTODO_REPO: ${{ github.repository }}
+          MYTODO_REPO_ID: ${{ github.repository_id }}
+          MYTODO_REF: ${{ github.ref }}
+          MYTODO_SIGN_MODE: ${{ needs.signing_binding.outputs.mode }}
+          MYTODO_EXPECTED_PIN: ${{ needs.signing_binding.outputs.pin }}
+          MYTODO_LEGACY_KEYSTORE: ${{ secrets.MYTODO_KEYSTORE_B64 }}
+          MYTODO_LEGACY_PASSWORD: ${{ secrets.MYTODO_KEY_PASSWORD }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: |
-          set +x
-          set -euo pipefail
-          umask 077
-          [[ "$GH_REPO" == 'z2846852/mytodo' ]]
-          expected="$(tr '[:upper:]' '[:lower:]' <<< "$MYTODO_SIGNER_SHA256" | tr -d '[:space:]:')"
-          [[ -n "$MYTODO_KEYSTORE_B64" && -n "$MYTODO_KEY_PASSWORD" && "$expected" =~ ^[0-9a-f]{64}$ ]] || {
-            echo "::error::Configure the persistent, independent My Todo signer and certificate fingerprint. No unsigned or debug APK will be published."
-            exit 1
-          }
-          export MYTODO_KEYSTORE="$(mktemp "$RUNNER_TEMP/mytodo-signing.XXXXXXXX.p12")"
-          trap 'rm -f -- "$MYTODO_KEYSTORE"' EXIT
-          printf '%s' "$MYTODO_KEYSTORE_B64" | base64 -d > "$MYTODO_KEYSTORE"
-          unset MYTODO_KEYSTORE_B64
-          key_fingerprint="$(keytool -exportcert -storetype PKCS12 -keystore "$MYTODO_KEYSTORE" -storepass:env MYTODO_KEY_PASSWORD -alias mytodo | sha256sum | cut -d ' ' -f 1)"
-          [[ "$key_fingerprint" == "$expected" ]] || { echo 'My Todo signing certificate mismatch'; exit 1; }
-          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK missing}}"
-          tools="$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
-          released_tags="$(gh release list --repo "$GH_REPO" --limit 200 --json tagName,isDraft --jq '.[] | select(.isDraft == false).tagName')"
-          latest="$(printf '%s\n' "$released_tags" | grep -E '^v0\.1\.[0-9]+$' | sort -V | tail -1 || true)"
-          if [[ -n "$latest" ]]; then
-            [[ "$GITHUB_RUN_NUMBER" -gt "${latest##*.}" ]] || { echo 'Non-monotonic version'; exit 1; }
-            prior="$RUNNER_TEMP/previous-mytodo"
-            mkdir -p "$prior"
-            gh release download "$latest" --repo "$GH_REPO" --pattern MyTodo-release.apk --dir "$prior"
-            java --class-path "$tools/lib/apksigner.jar" scripts/VerifyTodoApk.java "$expected" "$prior/MyTodo-release.apk"
-          fi
-          unset GH_TOKEN
-          gradle :app:assembleRelease --no-daemon "-PtodoVersion=$GITHUB_RUN_NUMBER"
-          unset MYTODO_KEY_PASSWORD
-          cp app/build/outputs/apk/release/app-release.apk MyTodo-release.apk
-          java --class-path "$tools/lib/apksigner.jar" scripts/VerifyTodoApk.java "$expected" MyTodo-release.apk
-          badging="$("$tools/aapt" dump badging MyTodo-release.apk)"
-          grep -Fq "package: name='com.z2846852.mytodo' versionCode='$GITHUB_RUN_NUMBER' versionName='0.1.$GITHUB_RUN_NUMBER'" <<< "$badging"
-          grep -Fxq "application-label:'My Todo'" <<< "$badging"
-          rm -f -- "$MYTODO_KEYSTORE"
+        run: bash scripts/run_todo_signer.sh
+      - name: Build and verify using the bound My Plan signer
+        if: needs.signing_binding.outputs.mode == 'v2'
+        env:
+          MYTODO_REPO: ${{ github.repository }}
+          MYTODO_REPO_ID: ${{ github.repository_id }}
+          MYTODO_REF: ${{ github.ref }}
+          MYTODO_SIGN_MODE: ${{ needs.signing_binding.outputs.mode }}
+          MYTODO_EXPECTED_PIN: ${{ needs.signing_binding.outputs.pin }}
+          MYTODO_SELECTED_SLOT: ${{ needs.signing_binding.outputs.slot_secret }}
+          MYTODO_SLOT_BUNDLE: ${{ secrets[needs.signing_binding.outputs.slot_secret] }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash scripts/run_todo_signer.sh
       - name: Generate and verify direct APK deltas
         env:
           GH_TOKEN: ${{ github.token }}
@@ -90,7 +94,7 @@ jobs:
     permissions:
       contents: read
   publish:
-    if: github.repository == 'z2846852/mytodo' && github.ref == 'refs/heads/main'
+    if: github.repository == 'z2846852/mytodo' && github.repository_id == '1505253177' && github.ref == 'refs/heads/main'
     needs: [apk, quality]
     runs-on: ubuntu-latest
     permissions:
