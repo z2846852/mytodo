@@ -11,6 +11,7 @@ permissions:
   contents: read
 jobs:
   apk:
+    if: github.repository == 'z2846852/mytodo' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -40,7 +41,7 @@ jobs:
           set -euo pipefail
           umask 077
           [[ "$GH_REPO" == 'z2846852/mytodo' ]]
-          expected="$(tr '[:upper:]' '[:lower:]' <<< "$MYTODO_SIGNER_SHA256" | tr -d '[:space:]')"
+          expected="$(tr '[:upper:]' '[:lower:]' <<< "$MYTODO_SIGNER_SHA256" | tr -d '[:space:]:')"
           [[ -n "$MYTODO_KEYSTORE_B64" && -n "$MYTODO_KEY_PASSWORD" && "$expected" =~ ^[0-9a-f]{64}$ ]] || {
             echo "::error::Configure the persistent, independent My Todo signer and certificate fingerprint. No unsigned or debug APK will be published."
             exit 1
@@ -53,9 +54,6 @@ jobs:
           [[ "$key_fingerprint" == "$expected" ]] || { echo 'My Todo signing certificate mismatch'; exit 1; }
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK missing}}"
           tools="$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
-          apk_fingerprint() {
-            LC_ALL=C "$tools/apksigner" verify --print-certs "$1" | awk -F': ' '/^Signer #[0-9]+ certificate SHA-256 digest: / {print $2}'
-          }
           released_tags="$(gh release list --repo "$GH_REPO" --limit 200 --json tagName,isDraft --jq '.[] | select(.isDraft == false).tagName')"
           latest="$(printf '%s\n' "$released_tags" | grep -E '^v0\.1\.[0-9]+$' | sort -V | tail -1 || true)"
           if [[ -n "$latest" ]]; then
@@ -63,13 +61,13 @@ jobs:
             prior="$RUNNER_TEMP/previous-mytodo"
             mkdir -p "$prior"
             gh release download "$latest" --repo "$GH_REPO" --pattern MyTodo-release.apk --dir "$prior"
-            [[ "$(apk_fingerprint "$prior/MyTodo-release.apk")" == "$expected" ]] || { echo 'Published My Todo signer differs'; exit 1; }
+            python3 scripts/verify_apk_signer.py --apksigner "$tools/apksigner" --expected "$expected" "$prior/MyTodo-release.apk"
           fi
           unset GH_TOKEN
           gradle :app:assembleRelease --no-daemon "-PtodoVersion=$GITHUB_RUN_NUMBER"
           unset MYTODO_KEY_PASSWORD
           cp app/build/outputs/apk/release/app-release.apk MyTodo-release.apk
-          [[ "$(apk_fingerprint MyTodo-release.apk)" == "$expected" ]]
+          python3 scripts/verify_apk_signer.py --apksigner "$tools/apksigner" --expected "$expected" MyTodo-release.apk
           badging="$("$tools/aapt" dump badging MyTodo-release.apk)"
           grep -Fq "package: name='com.z2846852.mytodo' versionCode='$GITHUB_RUN_NUMBER' versionName='0.1.$GITHUB_RUN_NUMBER'" <<< "$badging"
           grep -Fxq "application-label:'My Todo'" <<< "$badging"
