@@ -124,8 +124,12 @@ internal object ThinkImmersiveGesture {
 /** A shared fixed header/version and bottom nav around the existing activity content. */
 internal class ThinkAlbumChrome(
     private val activity: Activity, private val entry: String, title: String,
-    updater: UpdateManager, content: View, private val localTools: View? = null
+    updater: UpdateManager, content: View, private val localTools: View? = null,
+    private val leaveGuard: ((() -> Unit) -> Unit)? = null
 ) {
+    private fun navigate(action: () -> Unit) {
+        leaveGuard?.invoke(action) ?: action()
+    }
     private fun dp(n: Int) = ThinkTabChrome.dp(activity, n)
     val root = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL; setBackgroundColor(SoulColors.bg)
@@ -148,15 +152,18 @@ internal class ThinkAlbumChrome(
     private val top = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         updater.recordInstalledVersion()
-        addView(ThinkTabChrome.header(activity, title, { ThinkTabChrome.settings(activity, entry) },
-            { updater.checkAndUpdate() }, { ThinkTabChrome.open(activity, ThinkLastTab.main(0)) }))
+        addView(ThinkTabChrome.header(activity, title, { navigate { ThinkTabChrome.settings(activity, entry) } },
+            { navigate { updater.checkAndUpdate() } },
+            { navigate { ThinkTabChrome.open(activity, ThinkLastTab.main(0)) } }))
         addView(ThinkTabChrome.version(activity, updater), LinearLayout.LayoutParams(-1, -2))
     }
     private val nav = ThinkTabChrome.navigation(activity, entry) { next ->
         if (entry == ThinkLastTab.COMPUTER && next == ThinkLastTab.BACKUP) {
-            ThinkTabChrome.open(activity, next)
-            activity.finish()
-        } else if (next != ThinkTabChrome.selected(entry)) ThinkTabChrome.open(activity, next)
+            navigate {
+                ThinkTabChrome.open(activity, next)
+                activity.finish()
+            }
+        } else if (next != ThinkTabChrome.selected(entry)) navigate { ThinkTabChrome.open(activity, next) }
     }
     var immersive = false
         private set

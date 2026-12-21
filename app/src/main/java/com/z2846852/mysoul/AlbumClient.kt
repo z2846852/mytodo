@@ -276,6 +276,14 @@ internal class AlbumClient private constructor(
 
     fun supportsTodoManagement() = TodoManagementPair.supported(infoDocument().second)
 
+    fun mayReviewClassification(pair: AlbumPair): Boolean = try {
+        val json = JSONObject(request(TodoManagementPair.PERMISSIONS_ROUTE, pair).toString(Charsets.UTF_8))
+        TodoManagementPair.classificationAllowed(json)
+    } catch (_: Exception) {
+        // Optional UI must never infer permission from an unavailable, old, or malformed response.
+        false
+    }
+
     fun code(nonce: String): String = AlbumPair.checkCode(checkNotNull(expectedPin), nonce)
 
     fun pair(nonce: String): AlbumPair {

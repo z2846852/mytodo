@@ -23,7 +23,7 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Future
 import java.util.concurrent.ThreadPoolExecutor
 
-internal enum class ReviewExit { EXPIRED, UNSUPPORTED, BROWSE }
+internal enum class ReviewExit { EXPIRED, BROWSE }
 
 /** Only constructed after the existing pairing flow. Nothing here goes to the
  * phone gallery, SharedPreferences, savedInstanceState, clipboard or disk. */
@@ -31,8 +31,6 @@ internal class AlbumReviewPanel(
     private val host: Activity, private val client: AlbumClient, private val pair: AlbumPair,
     private val control: ExecutorService, private val images: ThreadPoolExecutor,
     private val decode: (ByteArray, Int) -> Bitmap,
-    private val automatic: Boolean,
-    private val transfer: () -> Unit,
     private val leave: (ReviewExit) -> Unit
 ) : LinearLayout(host) {
     private val colors = SoulColors
@@ -69,7 +67,6 @@ internal class AlbumReviewPanel(
 
     private var group: ReviewBucket? = null
     private var index: ReviewIndex? = null
-    private var firstLoad = true
     private var editor: ReviewEdit? = null
     private var selection: ReviewItem? = null
     private var pending: Future<*>? = null
@@ -129,7 +126,6 @@ internal class AlbumReviewPanel(
         addView(row().apply {
             cell(status)
             addView(history, LayoutParams(dp(82), dp(46)))
-            addView(button("文件互传") { if (!saving && !batchMode) transfer() }, LayoutParams(dp(90), dp(46)))
         })
         addView(tabs)
         addView(scroll, LayoutParams(-1, 0, 1f))
@@ -234,10 +230,6 @@ internal class AlbumReviewPanel(
             photo = null
             body.removeAllViews()
             actions.removeAllViews()
-            if (automatic && firstLoad && selection == null) {
-                leave(ReviewExit.UNSUPPORTED)
-                return
-            }
             if (selection == null) index = null
             scopeLost = true
             errorDialog?.dismiss()
@@ -245,7 +237,12 @@ internal class AlbumReviewPanel(
             // Do not poll unsupported older desktops, or display a revoked scope.
         }
         if (e is AlbumHttpError && e.status == 503) quickPolls++ else quickPolls = 0
-        status.text = if (editor?.uncertain == true) "暂时无法核实是否已保存，请刷新。" + reviewFailure(e) else reviewFailure(e)
+        status.text = when {
+            editor?.uncertain == true -> "暂时无法核实是否已保存，请刷新。" + reviewFailure(e)
+            e is AlbumHttpError && e.status in listOf(403, 404) ->
+                "分类复核未获授权或已失效。请在 Windows 中启用对应复核样本，并允许 My Todo 分类复核。"
+            else -> reviewFailure(e)
+        }
         if (selection == null || body.childCount == 0) {
             actions.removeAllViews()
             actions.cell(button(if (selection == null) "浏览照片" else "返回列表") {
@@ -265,6 +262,21 @@ internal class AlbumReviewPanel(
             }
     }
 
+    fun requestNavigation(action: () -> Unit) {
+        when {
+            saving -> Toast.makeText(host, "正在写回复核结果，完成后可离开。", Toast.LENGTH_SHORT).show()
+            editor?.dirty == true -> discard("这张照片的修改尚未确认写回电脑。") {
+                editor = null
+                action()
+            }
+            batchMode && selectedIds.isNotEmpty() -> discard("尚未提交的批量勾选不会写回电脑。") {
+                resetBatch()
+                action()
+            }
+            else -> action()
+        }
+    }
+
     fun goBack() {
         if (saving) return
         when {
@@ -272,7 +284,7 @@ internal class AlbumReviewPanel(
             selection != null && editor?.dirty == true -> discard("这张照片的修改尚未确认写回电脑。") { returnToPage() }
             selection != null -> returnToPage()
             group != null && index != null -> showGroup(null)
-            else -> host.finish()
+            else -> leave(ReviewExit.BROWSE)
         }
     }
 
@@ -309,7 +321,6 @@ internal class AlbumReviewPanel(
         }
         request({ client.reviewIndex(pair) }, { data ->
             val previous = index
-            firstLoad = false
             scopeLost = false
             quickPolls = 0
             index = data

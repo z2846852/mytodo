@@ -13,6 +13,15 @@ class TodoManagementPairTest {
         assertNotEquals("/v1/pair", TodoManagementPair.ROUTE)
     }
 
+    @Test fun classificationPermissionIsExplicitAndSeparateFromPairing() {
+        assertEquals("/v1/todo/permissions", TodoManagementPair.PERMISSIONS_ROUTE)
+        assertFalse(TodoManagementPair.classificationAllowed(JSONObject()))
+        assertFalse(TodoManagementPair.classificationAllowed(JSONObject().put(TodoManagementPair.FLAG, true)))
+        assertFalse(TodoManagementPair.classificationAllowed(JSONObject().put(TodoManagementPair.CLASSIFICATION_GRANT, "true")))
+        assertFalse(TodoManagementPair.classificationAllowed(JSONObject().put(TodoManagementPair.CLASSIFICATION_GRANT, false)))
+        assertTrue(TodoManagementPair.classificationAllowed(JSONObject().put(TodoManagementPair.CLASSIFICATION_GRANT, true)))
+    }
+
     @Test fun requiresExactRoleAndCredentialFormat() {
         val token = "a".repeat(32)
         assertThrows(IllegalArgumentException::class.java) {

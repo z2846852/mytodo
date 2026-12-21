@@ -35,12 +35,11 @@ import java.util.concurrent.Future
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
-/** Read-only photos. Only explicit review decisions can be sent to the paired PC. */
+/** Scoped Window album and backup management with independently granted classification review. */
 class ComputerAlbumActivity : Activity() {
     private val updater by lazy { albumUpdater(this) }
     private lateinit var appChrome: ThinkAlbumChrome
     private companion object { const val SCAN_ADDRESS = 4310 }
-    private var transfer: AlbumTransferPanel? = null
     private var scanning = false
     private val preferences by lazy { getSharedPreferences("computer_album_v1", MODE_PRIVATE) }
     private val control = Executors.newFixedThreadPool(2)
@@ -53,6 +52,7 @@ class ComputerAlbumActivity : Activity() {
     private lateinit var browseActions: LinearLayout
     private lateinit var connectTools: LinearLayout
     private lateinit var searchButton: Button
+    private lateinit var reviewButton: Button
     private lateinit var filterButton: Button
     private lateinit var activeFilters: LinearLayout
     private var filters = AlbumFilters.NONE
@@ -143,6 +143,7 @@ class ComputerAlbumActivity : Activity() {
             }
         })
         searchButton = mode(chip("搜照片") { searchComputer() })
+        reviewButton = mode(chip("按分类看") { enterClassification() }).apply { visibility = View.GONE }
         fixedTools.addView(browseActions)
         activeFilters = LinearLayout(this).apply { visibility = View.GONE }
         fixedTools.addView(activeFilters)
@@ -187,7 +188,9 @@ class ComputerAlbumActivity : Activity() {
             setOnItemClickListener { _, _, position, _ -> openPhoto(position) }
         }
         root.addView(grid.viewport, LinearLayout.LayoutParams(-1, 0, 1f))
-        appChrome = ThinkAlbumChrome(this, ThinkLastTab.COMPUTER, "电脑相册", updater, shell, fixedTools)
+        appChrome = ThinkAlbumChrome(this, ThinkLastTab.COMPUTER, "电脑相册", updater, shell, fixedTools) { action ->
+            review?.requestNavigation(action) ?: action()
+        }
         setContentView(appChrome.root)
         appChrome.root.requestApplyInsets()
     }
@@ -231,7 +234,7 @@ class ComputerAlbumActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
-        if (!scanning && !busy && review == null && transfer == null) connectionEntry(reconnect = true)
+        if (!scanning && !busy && review == null) connectionEntry(reconnect = true)
     }
 
     override fun onResume() {
@@ -243,50 +246,49 @@ class ComputerAlbumActivity : Activity() {
 
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
         if (::appChrome.isInitialized && ::grid.isInitialized) appChrome.observe(event, grid.viewport,
-            review == null && transfer == null)
+            review == null)
         return super.dispatchTouchEvent(event)
     }
 
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
         if (::appChrome.isInitialized && appChrome.immersive) { appChrome.showBars(); return }
-        if (transfer != null) closeTransfer() else review?.goBack() ?: super.onBackPressed()
+        review?.goBack() ?: super.onBackPressed()
     }
 
-    private fun openTransfer(current: AlbumClient, credential: AlbumPair) {
-        appChrome.showBars()
-        reset()
-        gallery.visibility = View.GONE
-        val panel = AlbumTransferPanel(this, current, credential, ::closeTransfer)
-        transfer = panel
-        shell.addView(panel.view, LinearLayout.LayoutParams(-1, -1))
-        panel.refresh()
+    private fun enterClassification() {
+        if (reviewButton.visibility != View.VISIBLE || busy) return
+        val current = client ?: return
+        val credential = pair ?: return
+        val previouslyVisible = state.text
+        work("正在核对 Windows 分类复核授权…", { current.mayReviewClassification(credential) }, { allowed ->
+            if (allowed) openReview(current, credential)
+            else {
+                reviewButton.visibility = View.GONE
+                status(previouslyVisible.toString())
+                showClassificationHelp()
+            }
+        }, {
+            reviewButton.visibility = View.GONE
+            status(previouslyVisible.toString())
+            showClassificationHelp()
+        })
     }
 
-    private fun closeTransfer() {
-        val panel = transfer ?: return
-        panel.close()
-        shell.removeView(panel.view)
-        transfer = null
-        gallery.visibility = View.VISIBLE
-        startSearch()
+    private fun showClassificationHelp() {
+        AlertDialog.Builder(this).setTitle("分类复核需单独授权")
+            .setMessage("请在 Windows 中启用对应复核样本，并允许 My Todo 分类复核。此授权不影响普通查看或备份。")
+            .setPositiveButton("知道了", null).show()
     }
 
-    private fun openReview(current: AlbumClient, credential: AlbumPair, automatic: Boolean = false) {
+    private fun openReview(current: AlbumClient, credential: AlbumPair) {
         if (review != null) return
         appChrome.showBars()
         reset()
         report?.dismiss()
-        if (!automatic) preferences.edit().putString("albumView", "groups").apply()
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         gallery.visibility = View.GONE
-        val panel = AlbumReviewPanel(this, current, credential, control, images, ::decode, automatic, {
-            review?.pauseReview()
-            shell.removeView(review)
-            review = null
-            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-            openTransfer(current, credential)
-        }) { exit ->
+        val panel = AlbumReviewPanel(this, current, credential, control, images, ::decode) { exit ->
             review?.pauseReview()
             shell.removeView(review)
             review = null
@@ -311,7 +313,9 @@ class ComputerAlbumActivity : Activity() {
 
     private fun connected(current: AlbumClient, credential: AlbumPair, browse: Boolean = false,
                           revoked: Boolean = false) {
-        work("正在读取已授权目录…", { current.folders(credential) }, { rows ->
+        work("正在读取已授权目录…", {
+            current.folders(credential) to current.mayReviewClassification(credential)
+        }, { (rows, mayReview) ->
             val saved = preferences.getString("folder", null)
             val selected = AlbumFolder.resolve(rows, saved)
             val missing = revoked || (saved != null && selected == null)
@@ -359,6 +363,7 @@ class ComputerAlbumActivity : Activity() {
                 folder = selected
                 browseActions.visibility = View.VISIBLE
                 connectTools.visibility = View.GONE
+                reviewButton.visibility = if (mayReview) View.VISIBLE else View.GONE
                 searchButton.visibility = if (selected == null) View.GONE else View.VISIBLE
                 loadPage(null)
             }
@@ -402,7 +407,6 @@ class ComputerAlbumActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (transfer?.result(requestCode, resultCode, data) == true) return
         if (requestCode != SCAN_ADDRESS) return
         scanning = false
         if (resultCode == RESULT_OK) {
@@ -421,13 +425,12 @@ class ComputerAlbumActivity : Activity() {
     }
 
     override fun onStop() {
-        if (transfer == null) review?.pauseReview() ?: reset()
+        review?.pauseReview() ?: reset()
         report?.dismiss()
         super.onStop()
     }
 
     override fun onDestroy() {
-        transfer?.close()
         control.shutdownNow()
         images.shutdownNow()
         super.onDestroy()
@@ -438,6 +441,7 @@ class ComputerAlbumActivity : Activity() {
         foldersBar.visibility = View.GONE
         foldersBar.removeAllViews()
         browseActions.visibility = View.GONE
+        reviewButton.visibility = View.GONE
         connectTools.visibility = View.GONE
         folder = null
         state.keepScreenOn = false
@@ -492,6 +496,7 @@ class ComputerAlbumActivity : Activity() {
         val actions = mutableListOf<Pair<String, () -> Unit>>()
         if (client != null && pair != null && browseActions.visibility == View.VISIBLE) {
             actions += "刷新电脑相册" to { if (filters.active) browse(filters) else startSearch() }
+            if (reviewButton.visibility != View.VISIBLE) actions += "如何开启分类复核" to { showClassificationHelp() }
         }
         actions += "手动输入地址" to {
             connectTools.visibility = View.VISIBLE
