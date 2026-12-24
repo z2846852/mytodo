@@ -11,7 +11,8 @@ class TodoToolCatalogTest {
         assertTrue(entries.all{it.title.isNotBlank()&&it.detail.length>=10})
     }
     @Test fun searchCombinesTermsAcrossNameAndExplanation(){
-        assertEquals(listOf(TodoToolCatalog.Target.BACKUP),TodoToolCatalog.match("视频  配对").map{it.id})
+        assertEquals(listOf(TodoToolCatalog.Target.BACKUP,TodoToolCatalog.Target.COMPUTER),TodoToolCatalog.match("视频  配对").map{it.id})
+        assertEquals(listOf(TodoToolCatalog.Target.BACKUP),TodoToolCatalog.match("视频  续传").map{it.id})
         assertTrue(TodoToolCatalog.match("txt").any{it.id==TodoToolCatalog.Target.BOOKS})
         assertTrue(TodoToolCatalog.match("not-present").isEmpty())
     }
