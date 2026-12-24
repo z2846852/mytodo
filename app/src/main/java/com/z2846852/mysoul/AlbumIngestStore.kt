@@ -19,7 +19,7 @@ internal data class IngestBatch(val id: String, val peer: String, val scope: Str
     val state: String, val reason: String, val report: String, val total: Int, val sent: Int,
     val duplicate: Int, val failed: Int, val offset: Long, val size: Long,
     val photos: IngestNoticeCounts, val videos: IngestNoticeCounts,
-    val fingerprinted: Int = 0, val preparedPending: Int = 0, val folderFiltered: Boolean = false) {
+    val fingerprinted: Int = 0, val preparedPending: Int = 0, val folderFiltered: Boolean = false, val heldVideos: Int = 0) {
     val live get() = state in listOf("queued", "scanning", "connecting", "running", "waiting")
 }
 
@@ -94,16 +94,16 @@ internal class IngestStore private constructor(context: Context) :
                     VALUES(?,?,?,?,?,?,?,?,?,?)""").use { s ->
                     collect { row ->
                         val folder = row.folderKey
-                        if (AlbumVideoSelection.includes(row.image, folder, folders)) {
+                        run {
                             s.bindString(1, IngestBytes.sha((id + ":" + row.id).toByteArray(Charsets.UTF_8)).take(32))
                             s.bindString(2, id); s.bindString(3, row.uri); s.bindString(4, row.name)
                             s.bindString(5, row.source); s.bindLong(6, if (row.image) 1 else 0)
                             s.bindLong(7, row.modified)
-                            s.bindString(8, if (row.name.isEmpty()) "failed" else "pending")
+                            s.bindString(8, when { !AlbumVideoSelection.includes(row.image, folder, folders) -> "video_held"; row.name.isEmpty() -> "failed"; else -> "pending" })
                             s.bindString(9, if (row.name.isEmpty()) "UNSUPPORTED_FORMAT" else "")
                             val checkpointFolder = AlbumVideoSelection.checkpointFolder(row.image, folder)
                             if (checkpointFolder == null) s.bindNull(10) else s.bindString(10, checkpointFolder)
-                            if (s.executeInsert() != -1L) queued++
+                            if (s.executeInsert() != -1L && AlbumVideoSelection.includes(row.image, folder, folders)) queued++
                         }
                     }
                 }
@@ -146,14 +146,15 @@ internal class IngestStore private constructor(context: Context) :
         count(CASE WHEN i.image=1 AND i.state='duplicate' THEN 1 END),
         count(CASE WHEN i.image=1 AND i.state='failed' THEN 1 END),
         count(CASE WHEN i.bytes IS NOT NULL THEN 1 END),
-        count(CASE WHEN i.state='pending' AND i.bytes IS NOT NULL THEN 1 END), b.folder_filtered
-        FROM batch b LEFT JOIN item i ON i.batch=b.id WHERE $match GROUP BY b.id LIMIT 1""", arrayOf(value)).use { c ->
+        count(CASE WHEN i.state='pending' AND i.bytes IS NOT NULL THEN 1 END), b.folder_filtered,
+        (SELECT count(*) FROM item h WHERE h.batch=b.id AND h.state='video_held')
+        FROM batch b LEFT JOIN item i ON i.batch=b.id AND i.state<>'video_held' WHERE $match GROUP BY b.id LIMIT 1""", arrayOf(value)).use { c ->
         if (!c.moveToFirst()) null else IngestBatch(c.getString(0), c.getString(1), c.getString(2), c.getInt(3) != 0,
             c.getString(4), c.getString(5), c.getString(6), c.getInt(7), c.getInt(8), c.getInt(9), c.getInt(10),
             c.getLong(11), c.getLong(12),
             IngestNoticeCounts(c.getInt(13), c.getInt(14), c.getInt(15), c.getInt(16)),
             IngestNoticeCounts(c.getInt(7) - c.getInt(13), c.getInt(8) - c.getInt(14),
-                c.getInt(9) - c.getInt(15), c.getInt(10) - c.getInt(16)), c.getInt(17), c.getInt(18), c.getInt(19) != 0)
+                c.getInt(9) - c.getInt(15), c.getInt(10) - c.getInt(16)), c.getInt(17), c.getInt(18), c.getInt(19) != 0, c.getInt(20))
     }
     fun scan(id: String, collect: ((IngestMedia) -> Unit) -> String) {
         writableDatabase.transaction {
@@ -173,6 +174,30 @@ internal class IngestStore private constructor(context: Context) :
             check(update("batch", values { put("scanned", 1); put("scope", scope) }, "id=?", arrayOf(id)) == 1)
         }
     }
+    // Never delete a held item: its acknowledged bytes and fingerprint are its resume checkpoint.
+    fun applyVideoSelection(id: String, selected: Set<String>, resolve: (String) -> String?, check: () -> Unit) {
+        val rows = readableDatabase.rawQuery(
+            "SELECT id,uri,folder_key,state,name FROM item WHERE batch=? AND image=0 AND state IN ('pending','video_held')",
+            arrayOf(id)).use { c ->
+            buildList {
+                while (c.moveToNext()) add((0..4).map { c.getString(it) })
+            }
+        }
+        writableDatabase.transaction {
+            rows.forEach { row ->
+                check()
+                val key = row[2] ?: if (selected.isNotEmpty()) resolve(row[1]!!) else null
+                val next = AlbumVideoSelection.reconcile(row[3]!!, key, selected, !row[4].isNullOrEmpty())
+                if (row[3] != next || row[2] != key) update("item", values {
+                    put("state", next)
+                    if (next == "failed") put("reason", "UNSUPPORTED_FORMAT")
+                    if (key != null) put("folder_key", key)
+                }, "id=? AND state=?", arrayOf(row[0]!!, row[3]!!))
+            }
+            update("batch", values { put("folder_filtered", 1) }, "id=?", arrayOf(id))
+        }
+    }
+
     fun state(id: String, state: String, reason: String = "", report: String? = null) {
         val match = if (state in listOf("paused", "queued")) "id=?" else "id=? AND state!='paused'"
         writableDatabase.update("batch", values {
@@ -318,19 +343,32 @@ internal class IngestMediaSource(private val context: Context) {
 
     fun folderInventory(check: () -> Unit): AlbumFolderInventory {
         val groups = linkedMapOf<String, LongArray>()
+        val previews = mutableMapOf<String, String>()
         var unknown = 0
         val scope = scanScoped(check, false, true) { row ->
             val key = row.folderKey
             if (key == null || row.name.isEmpty()) unknown++
             else {
                 val a = groups.getOrPut(key) { LongArray(3) }
+                previews.putIfAbsent(key, row.uri)
                 a[0]++
                 if (row.estimatedBytes == null) a[2]++ else a[1] += row.estimatedBytes
             }
         }.toInt()
         return AlbumFolderInventory(scope, groups.map { (key, a) ->
-            AlbumFolderSize(key, a[0].toInt(), a[1], a[2].toInt())
+            AlbumFolderSize(key, a[0].toInt(), a[1], a[2].toInt(), previews[key])
         }.sortedBy { AlbumFolderKey.label(it.key) }, unknown)
+    }
+
+    fun currentVideoFolder(raw: String): String? {
+        if (Build.VERSION.SDK_INT < 29) return null
+        val uri = Uri.parse(raw)
+        if (uri.authority != MediaStore.AUTHORITY) return null
+        return try {
+            val path = context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.RELATIVE_PATH),
+                null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+            AlbumFolderKey.of(uri.pathSegments.firstOrNull(), path)
+        } catch (_: RuntimeException) { null }
     }
 
     // Legacy/hand-picked batches have no folder key. Scoped rows are revalidated against

@@ -4,8 +4,8 @@ import sqlite3
 from pathlib import Path
 
 src = Path("app/src/main/java/com/z2846852/mysoul")
-store = (src / "AlbumIngestStore.kt").read_text()
-trial = re.search(r'const val SCOPE = "([^"]+)"', (src / "AlbumIngestTrial.kt").read_text())[1]
+store = (src / "AlbumIngestStore.kt").read_text(encoding="utf-8")
+trial = re.search(r'const val SCOPE = "([^"]+)"', (src / "AlbumIngestTrial.kt").read_text(encoding="utf-8"))[1]
 local = sqlite3.connect(":memory:")
 for ddl in re.findall(r'db.execSQL\("""(CREATE TABLE.*?)"""\)', store, re.S):
     local.execute(ddl)
@@ -68,3 +68,30 @@ assert local.execute(f"UPDATE batch SET state='running' WHERE {paused_guard}", (
 assert state("b.id=?", "prior-full")[4] == "paused"
 assert '"paused"' not in re.search(r'val live get\(\) = state in listOf\((.*?)\)', store)[1]
 print("PASS: explicit pause persists before OS cancellation and cannot be overwritten by a stale runner")
+
+# Held videos are not in queue totals or thumbnail pages; the exact resume checkpoint survives
+# deselection, re-selection and coexistence with a completed video and ordinary photo.
+with local:
+    local.execute("""INSERT INTO item(id,batch,uri,name,source,image,modified,state,reason,offset,bytes,sha,md5,folder_key)
+        VALUES ('partial','prior-full','content://fixture/video/1','fixture.mp4','fixture',0,1,'pending','',
+                1234,5678,'synthetic-sha','synthetic-md5','primary/Movies')""")
+    local.execute("""INSERT INTO item(id,batch,uri,name,source,image,modified,state,reason,offset)
+        VALUES ('done','prior-full','content://fixture/video/2','done.mp4','fixture',0,1,'uploaded','',10)""")
+queue = re.search(r'rawQuery\("""(SELECT rowid,uri,image FROM item.*?LIMIT \? OFFSET \?)"""', store, re.S)[1]
+preview = lambda: [q[1] for q in local.execute(queue, ('prior-full', 20, 0))]
+checkpoint = lambda: local.execute("SELECT offset,bytes,sha,md5 FROM item WHERE id='partial'").fetchone()
+assert state("b.id=?", "prior-full")[7] == 3 and "content://fixture/video/1" in preview()
+assert checkpoint() == (1234,5678,'synthetic-sha','synthetic-md5')
+with local:
+    local.execute("UPDATE item SET state='video_held' WHERE id='partial' AND state='pending'")
+assert state("b.id=?", "prior-full")[7:10] == (2,1,0) and state("b.id=?", "prior-full")[20] == 1
+assert preview() == ['content://synthetic/fixture']
+assert checkpoint() == (1234,5678,'synthetic-sha','synthetic-md5')
+with local:
+    local.execute("UPDATE item SET state='pending' WHERE id='partial' AND state='video_held'")
+assert state("b.id=?", "prior-full")[7] == 3 and state("b.id=?", "prior-full")[20] == 0
+assert "content://fixture/video/1" in preview() and checkpoint()[0] == 1234
+worker = (src / "AlbumIngestWorker.kt").read_text(encoding="utf-8")
+assert worker.index("store.applyVideoSelection(id, AlbumVideoFolders(c).read()") < worker.index("val page = db { store.pendingPage(")
+assert "TodoManagementPair.ROLE" in worker
+print("PASS: deselection holds partial videos, preserves offsets and completed/photo receipts, reselect restores queue")

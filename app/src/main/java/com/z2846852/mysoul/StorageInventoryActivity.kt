@@ -35,6 +35,7 @@ class StorageInventoryActivity : Activity() {
     private lateinit var adapter: ArrayAdapter<String>
     private lateinit var list: ListView
     private lateinit var export: Button
+    private lateinit var modeButton: Button
     private lateinit var cancel: Button
     private var used = 0L
     private var total = 0L
@@ -77,41 +78,48 @@ class StorageInventoryActivity : Activity() {
                 finish()
             }
         }, LinearLayout.LayoutParams(dpHome(52), dpHome(48)))
-        details = TextView(this).apply {
-            textSize = 14f
-            setTextColor(SoulColors.text)
-            setPadding(0, pad / 2, 0, pad)
+        val ui = AlbumDeskStyle(this)
+        val head = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val capacity = ui.card(head, "手机容量  /  只读盘点")
+        val fs = StatFs(Environment.getDataDirectory().path)
+        total = fs.totalBytes
+        used = total - fs.availableBytes
+        capacity.addView(ui.text("可用 ${size(fs.availableBytes)}", 23f, SoulColors.text, true))
+        val meter = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+        meter.max = 1000
+        meter.progress = if (total > 0) ((used.toDouble() / total * 1000).toInt()).coerceIn(0, 1000) else 0
+        meter.progressTintList = android.content.res.ColorStateList.valueOf(SoulColors.green)
+        meter.contentDescription = deviceUsage()
+        capacity.addView(meter, LinearLayout.LayoutParams(-1, dpHome(7)).apply { topMargin = dpHome(4); bottomMargin = dpHome(4) })
+        details = ui.text("", 14f, SoulColors.muted); capacity.addView(details)
+        val scanTools = ui.card(head, "选择扫描范围")
+        val sources = LinearLayout(this); scanTools.addView(sources)
+        fun action(parent: LinearLayout, title: String, run: () -> Unit) = ui.button(title, tap = run).apply {
+            parent.addView(this, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dpHome(2), dpHome(4), dpHome(2), 0) })
         }
-        panel.addView(details)
-        fun row() = LinearLayout(this).also { panel.addView(it) }
-        fun action(parent: LinearLayout, title: String, run: () -> Unit) = Button(this).apply {
-            text = title; isAllCaps = false
-            setOnClickListener { run() }
-            parent.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
-        }
-        val sources = row()
-        action(sources, "盘点照片和视频", ::media)
-        action(sources, "选择本机文件夹") {
+        action(sources, "照片与视频", ::media)
+        action(sources, "指定文件夹") {
             if (!active) startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), pickTree)
         }
         if (Build.VERSION.SDK_INT >= 30) {
-            action(row(), "一键深度盘点（共享存储）", ::requestDeepScan)
+            ui.add(scanTools, ui.button("扫描共享存储（需另行授权）", tap = ::requestDeepScan))
         }
-        val commands = row()
-        action(commands, "按文件夹 / 大文件") {
+        val commands = LinearLayout(this); head.addView(commands)
+        modeButton = action(commands, "查看大文件") {
             val current = report ?: return@action
             sortByFolders = !sortByFolders
             show(current, current.root)
-        }
-        export = action(commands, "导出脱敏 JSON", ::prepareExport).apply { isEnabled = false }
-        cancel = action(row(), "停止扫描") { signal?.cancel() }.apply {
+        }.apply { isEnabled = false }
+        export = action(commands, "导出脱敏报告", ::prepareExport).apply { isEnabled = false }
+        cancel = ui.button("停止扫描") { signal?.cancel() }.apply {
             visibility = android.view.View.GONE
+            ui.add(head, this)
         }
-        list = ListView(this)
+        list = ListView(this).apply { addHeaderView(head, null, false) }
         adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1)
         list.adapter = adapter
-        list.setOnItemClickListener { _, _, position, _ -> actions.getOrNull(position)?.invoke() }
+        list.setOnItemClickListener { _, _, position, _ -> actions.getOrNull(position - list.headerViewsCount)?.invoke() }
         panel.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
         if (Build.VERSION.SDK_INT >= 30) panel.setOnApplyWindowInsetsListener { view, insets ->
             val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
@@ -120,10 +128,7 @@ class StorageInventoryActivity : Activity() {
         }
         setContentView(panel)
         panel.requestApplyInsets()
-        val fs = StatFs(Environment.getDataDirectory().path)
-        total = fs.totalBytes
-        used = total - fs.availableBytes
-        details.text = "${deviceUsage()}\n盘点只读，不用连电脑。照片与文件夹可能重叠，两次结果不要相加。"
+        details.text = "${deviceUsage()}\n选择一个范围就能查看大文件与占用最多的目录。无需连接电脑，不会删除原件。"
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -231,7 +236,7 @@ class StorageInventoryActivity : Activity() {
             .setPositiveButton("选择保存位置") { _, _ ->
                 startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
-                    .putExtra(Intent.EXTRA_TITLE, "mythink-storage-inventory.json"), saveJson)
+                    .putExtra(Intent.EXTRA_TITLE, "mytodo-storage-inventory.json"), saveJson)
             }.show()
     }
 
@@ -240,6 +245,7 @@ class StorageInventoryActivity : Activity() {
         active = true
         val token = CancellationSignal()
         signal = token
+        modeButton.isEnabled = false
         export.isEnabled = false
         cancel.visibility = android.view.View.VISIBLE
         adapter.clear()
@@ -275,6 +281,8 @@ class StorageInventoryActivity : Activity() {
 
     private fun show(r: StorageInventory, f: StorageInventory.Folder, expand: Boolean = false) {
         if (!expand) rowsLimit = 200
+        modeButton.isEnabled = true
+        modeButton.text = if (sortByFolders) "查看大文件" else "查看文件夹"
         val scope = when {
             r.source.startsWith("media") -> "仅统计系统允许读取的照片/视频；未授权、未索引和云端内容不可见。"
             r.source == "shared_storage" -> "共享存储：${r.scannedVolumes} 个盘已列入；不含系统、其他 App 私有目录和云端。"
@@ -317,7 +325,7 @@ class StorageInventoryActivity : Activity() {
         actions = click
         adapter.clear()
         adapter.addAll(labels)
-        if (!expand) list.setSelection(0)
+        if (!expand) list.setSelection(if (f === r.root && sortByFolders) 0 else list.headerViewsCount)
     }
 
     private fun showEmpty(r: StorageInventory, limit: Int = 200) {
@@ -329,7 +337,7 @@ class StorageInventoryActivity : Activity() {
         actions = click
         adapter.clear()
         adapter.addAll(labels)
-        if (limit == 200) list.setSelection(0)
+        if (limit == 200) list.setSelection(list.headerViewsCount)
     }
 
     private fun showRankedDirs(r: StorageInventory, dirs: List<StorageInventory.Folder>, limit: Int = 200) {
@@ -343,7 +351,7 @@ class StorageInventoryActivity : Activity() {
         actions = click
         adapter.clear()
         adapter.addAll(labels)
-        if (limit == 200) list.setSelection(0)
+        if (limit == 200) list.setSelection(list.headerViewsCount)
     }
 
     private class DeepPermissionRevoked : IllegalStateException()

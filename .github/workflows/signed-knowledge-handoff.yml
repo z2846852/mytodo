@@ -1,0 +1,88 @@
+name: Signed My Todo and My Think offline handoff
+on:
+  push:
+    branches: [qa/signed-offline-pair]
+  workflow_dispatch:
+    inputs:
+      todo_tag:
+        description: Official My Todo tag containing the read-only handoff
+        required: true
+        type: string
+      think_tag:
+        description: Official My Think tag containing the graph receiver
+        required: true
+        type: string
+permissions:
+  contents: read
+
+jobs:
+  migrate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Obtain only the three official, publicly released packages
+        env:
+          TODO_TAG: ${{ inputs.todo_tag }}
+          THINK_TAG: ${{ inputs.think_tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Only this deliberately-created QA ref uses latest releases. Resolve once
+          # to immutable *tag names* for the entire run, and save both in evidence.
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            [[ "$GITHUB_REF" == refs/heads/qa/signed-offline-pair ]]
+            TODO_TAG="$(gh release view --repo z2846852/mytodo --json tagName --jq .tagName)"
+            THINK_TAG="$(gh release view --repo z2846852/mythink --json tagName --jq .tagName)"
+          fi
+          [[ "$TODO_TAG" =~ ^v0\.1\.[0-9]+$ && "$THINK_TAG" =~ ^v0\.1\.[0-9]+$ && "$TODO_TAG" != v0.1.5 ]]
+          mkdir -p pair-apk/{previous,todo,think} pair-evidence
+          gh release download v0.1.5 --repo z2846852/mytodo --pattern 'MyTodo-release.apk' --dir pair-apk/previous
+          gh release download "$TODO_TAG" --repo z2846852/mytodo --pattern 'MyTodo-release.apk' --dir pair-apk/todo
+          gh release download "$THINK_TAG" --repo z2846852/mythink --pattern 'MyThink-release.apk' --dir pair-apk/think
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?}}"
+          tools="$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          verify() {
+            local apk="$1" id="$2" pin="$3"
+            "$tools/apksigner" verify --verbose --print-certs "$apk" > pair-evidence/"$(basename "$(dirname "$apk")")-signature.txt"
+            grep -Fqi "Signer #1 certificate SHA-256 digest: $pin" pair-evidence/"$(basename "$(dirname "$apk")")-signature.txt"
+            local badging="$("$tools/aapt" dump badging "$apk")"
+            grep -Fq "package: name='$id'" <<< "$badging"
+            if grep -Fq 'application-debuggable' <<< "$badging"; then echo 'Expected production APK'; exit 1; fi
+          }
+          verify pair-apk/previous/MyTodo-release.apk com.z2846852.mytodo 80748aa7001ff32e4a14082d68ab981561bd00c9a3b510e15beb0fb1a0ebfda1
+          verify pair-apk/todo/MyTodo-release.apk com.z2846852.mytodo 80748aa7001ff32e4a14082d68ab981561bd00c9a3b510e15beb0fb1a0ebfda1
+          verify pair-apk/think/MyThink-release.apk com.z2846852.mysoul df076a7abc7fe5565319a53828b1fe4560f7ace875e9f36094dd8245a8cde228
+          printf 'Old Todo v0.1.5, new Todo %s, new Think %s\n' "$TODO_TAG" "$THINK_TAG" > pair-evidence/versions.txt
+      - name: Prove the real signed pair can move an original, offline
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?}}"
+          export PATH="$sdk/platform-tools:$sdk/emulator:$PATH"
+          export ANDROID_SDK_HOME="$RUNNER_TEMP/todo-release-pair"
+          export ANDROID_USER_HOME="$ANDROID_SDK_HOME/.android"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          sudo chmod a+rw /dev/kvm
+          "$sdk/cmdline-tools/latest/bin/sdkmanager" 'emulator' 'platform-tools' 'system-images;android-35;google_apis;x86_64'
+          printf 'no\n' | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --name todo-release-pair --package 'system-images;android-35;google_apis;x86_64'
+          "$sdk/emulator/emulator" -avd todo-release-pair -port 5554 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot > pair-evidence/emulator.log 2>&1 &
+          ep=$!
+          trap 'adb -s emulator-5554 emu kill >/dev/null 2>&1 || true; kill "$ep" 2>/dev/null || true' EXIT
+          deadline=$((SECONDS+220))
+          until [[ "$(timeout 5 adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]]; do
+            kill -0 "$ep" && ((SECONDS < deadline)) || { tail -60 pair-evidence/emulator.log; exit 1; }; sleep 2
+          done
+          adb -s emulator-5554 shell input keyevent 82
+          # Device has no personal accounts; block network so private-relay fallback cannot fake a pass.
+          adb -s emulator-5554 shell cmd connectivity airplane-mode enable
+          adb -s emulator-5554 shell svc wifi disable
+          adb -s emulator-5554 shell svc data disable
+          python3 scripts/qa_signed_knowledge_pair.py pair-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Signed-offline-knowledge-handoff
+          path: pair-evidence/
+          retention-days: 7

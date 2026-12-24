@@ -6,7 +6,7 @@ import org.junit.Test
 class ThinkTabChromeTest {
     @Test fun sharedNavigationAndSelection() {
         val tabs = ThinkTabChrome.tabs
-        assertEquals(listOf("首页", "备份", "茧房", "TXT"), tabs.map { it.title })
+        assertEquals(listOf("今天", "备份", "书架", "工具箱"), tabs.map { it.title })
         assertTrue(tabs.all { ThinkLastTab.valid(it.entry) })
         assertFalse(tabs.any { it.entry == ThinkLastTab.COMPUTER || it.entry == ThinkLastTab.GALLERY })
         assertEquals(ThinkLastTab.BACKUP, ThinkTabChrome.selected(ThinkLastTab.COMPUTER))

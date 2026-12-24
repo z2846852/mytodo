@@ -6,6 +6,8 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import org.json.JSONObject
 
+internal data class PlannedAction(val task:TodoTask, val day:String?, val pending:Boolean)
+
 internal data class TodoCounts(val open:Int,val history:Int,val pending:Int)
 
 /** Tasks and immutable result snapshots are independent rows. Result creation and the state change commit together. */
@@ -18,7 +20,7 @@ internal class TodoTaskStore(context:Context) {
             db.insertOrThrow("tasks",null,values(t).apply { put("id",t.id) })
         }
         private fun values(t:TodoTask)=ContentValues().apply {
-            put("status",t.status.name);put("changed",t.updatedAt ?: 0L);put("payload",TodoTaskList.json(t).toString())
+            put("title_text",t.title);put("note_text",t.note);put("status",t.status.name);put("changed",t.updatedAt ?: 0L);put("payload",TodoTaskList.json(t).toString())
         }
         private fun appendEvent(db:SQLiteDatabase,e:TodoResult) {
             db.insertOrThrow("events",null,ContentValues().apply {
@@ -26,9 +28,10 @@ internal class TodoTaskStore(context:Context) {
             })
         }
     }
-    private class Helper(val ctx:Context):SQLiteOpenHelper(ctx,"todo-actions.db",null,1) {
+    private class Helper(val ctx:Context):SQLiteOpenHelper(ctx,"todo-actions.db",null,2) {
         override fun onCreate(db:SQLiteDatabase) {
-            db.execSQL("CREATE TABLE tasks(seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT NOT NULL UNIQUE,status TEXT NOT NULL,changed INTEGER NOT NULL,payload TEXT NOT NULL)")
+            db.execSQL("CREATE TABLE tasks(seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT NOT NULL UNIQUE,status TEXT NOT NULL,changed INTEGER NOT NULL,payload TEXT NOT NULL,title_text TEXT NOT NULL DEFAULT '',note_text TEXT NOT NULL DEFAULT '',plan_day TEXT)")
+            db.execSQL("CREATE INDEX task_plan ON tasks(status,plan_day,seq)")
             db.execSQL("CREATE INDEX task_status_order ON tasks(status,changed DESC,seq DESC)")
             db.execSQL("CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT,eid TEXT NOT NULL UNIQUE,task_id TEXT NOT NULL,payload TEXT NOT NULL,sent INTEGER NOT NULL)")
             db.execSQL("CREATE INDEX outbox_order ON events(sent,seq)")
@@ -40,7 +43,25 @@ internal class TodoTaskStore(context:Context) {
             old.tasks.asReversed().forEach { appendTask(db,it) }
             old.pending.forEach { appendEvent(db,it) }
         }
-        override fun onUpgrade(db:SQLiteDatabase,old:Int,new:Int) { error("Unsupported action database upgrade: "+old+" -> "+new) }
+        override fun onUpgrade(db:SQLiteDatabase,old:Int,new:Int) {
+            require(old == 1 && new == 2)
+            db.execSQL("ALTER TABLE tasks ADD COLUMN title_text TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE tasks ADD COLUMN note_text TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE tasks ADD COLUMN plan_day TEXT")
+            db.execSQL("CREATE INDEX task_plan ON tasks(status,plan_day,seq)")
+            // No JSON1 requirement (API 26). Read a finite batch before modifying the same table.
+            var after = 0L
+            while(true) {
+                val batch = db.rawQuery("SELECT seq,payload FROM tasks WHERE seq>? ORDER BY seq LIMIT 128", arrayOf(after.toString())).use { c ->
+                    buildList { while(c.moveToNext()) add(c.getLong(0) to JSONObject(c.getString(1))) }
+                }
+                if(batch.isEmpty()) break
+                batch.forEach { (seq, obj) ->
+                    db.update("tasks", ContentValues().apply { put("title_text",obj.getString("title"));put("note_text",obj.getString("note")) },"seq=?",arrayOf(seq.toString()))
+                }
+                after = batch.last().first
+            }
+        }
     }
     private val helper=helper(context)
     private val db get()=helper.writableDatabase
@@ -55,6 +76,20 @@ internal class TodoTaskStore(context:Context) {
     private fun find(d:SQLiteDatabase,id:String):TodoTask? =
         d.rawQuery("SELECT payload FROM tasks WHERE id=?",arrayOf(id)).use { if(it.moveToFirst()) TodoTaskList.task(JSONObject(it.getString(0))) else null }
     fun find(id:String)=find(db,id)
+    /** Link-only handoff. Never export unrelated tasks, results, notes, or titles; include orphaned source cards. */
+    fun legacyGraphLinks():org.json.JSONArray = db.rawQuery(
+        "SELECT id,payload FROM tasks WHERE instr(payload,?)>0 ORDER BY id",arrayOf("\"cocoonSource\"")
+    ).use { cur -> org.json.JSONArray().apply {
+        while(cur.moveToNext()){
+            val id=cur.getString(0)
+            val value=JSONObject(cur.getString(1))
+            if(!value.isNull("cocoonSource")){
+                val source=value.getString("cocoonSource")
+                require(id==TodoTaskList.cocoonId(source))
+                put(JSONObject().put("card_id",source).put("task_id",id))
+            }
+        }
+    } }
     fun historyCount(filter:TodoStatus?)=if(filter==null) count("SELECT COUNT(*) FROM tasks WHERE status!='OPEN'") else count("SELECT COUNT(*) FROM tasks WHERE status=?",arrayOf(filter.name))
     // One indexed existence check per visible row; never scan all pending events to display a page.
     fun page(open:Boolean,filter:TodoStatus?,start:Int):List<Pair<TodoTask,Boolean>> {
@@ -66,32 +101,78 @@ internal class TodoTaskStore(context:Context) {
             buildList { while(c.moveToNext()) add(TodoTaskList.task(JSONObject(c.getString(0))) to (c.getInt(1)!=0)) }
         }
     }
+    fun day(id:String):String?=db.rawQuery("SELECT plan_day FROM tasks WHERE id=?",arrayOf(id)).use{if(it.moveToFirst()) it.getString(0) else null}
+    private fun putDay(d:SQLiteDatabase,id:String,day:String?) {
+        val v=ContentValues().apply { if(day==null) putNull("plan_day") else put("plan_day",ActionPlan.day(day)!!.toString()) }
+        check(d.update("tasks",v,"id=? AND status='OPEN'",arrayOf(id))==1)
+    }
+    fun matching(lane:PlanLane?,status:TodoStatus?,term:String,today:java.time.LocalDate):Int {
+        val (where,args)=ActionPlan.where(lane,status,term,today)
+        return count("SELECT COUNT(*) FROM tasks WHERE "+where,args)
+    }
+    fun plannedPage(lane:PlanLane?,status:TodoStatus?,term:String,today:java.time.LocalDate,start:Int):List<PlannedAction> {
+        require(start>=0)
+        val (where,args)=ActionPlan.where(lane,status,term,today)
+        val order=when(lane) {
+            null -> "changed DESC,seq DESC"
+            PlanLane.TODAY, PlanLane.UPCOMING -> "plan_day ASC,seq DESC"
+            else -> "seq DESC"
+        }
+        return db.rawQuery("SELECT payload,plan_day,EXISTS(SELECT 1 FROM events WHERE events.task_id=tasks.id AND sent=0) FROM tasks WHERE "+where+
+            " ORDER BY "+order+" LIMIT "+PAGE+" OFFSET "+start,args).use { c -> buildList {
+                while(c.moveToNext()) add(PlannedAction(TodoTaskList.task(JSONObject(c.getString(0))),c.getString(1),c.getInt(2)!=0))
+            } }
+    }
+    fun revisionsCount(taskId:String):Int=count("SELECT count(*) FROM events WHERE task_id=?",arrayOf(taskId))
+    fun revisions(taskId:String,start:Int):List<TodoTask> {
+        require(start>=0)
+        return db.rawQuery("SELECT payload FROM events WHERE task_id=? ORDER BY seq DESC LIMIT "+PAGE+" OFFSET "+start,arrayOf(taskId)).use { c ->
+            buildList { while(c.moveToNext()) add(TodoTaskList.task(JSONObject(c.getString(0)))) }
+        }
+    }
     fun pending(limit:Int):List<TodoResult> {
         require(limit in 1..100)
         return db.rawQuery("SELECT eid,payload FROM events WHERE sent=0 ORDER BY seq LIMIT "+limit,null).use { c->
             buildList { while(c.moveToNext()) add(TodoResult(c.getString(0),TodoTaskList.task(JSONObject(c.getString(1))))) }
         }
     }
-    fun capture(title:String)=transaction { d -> appendTask(d,TodoTaskList.capture(TodoState(),title,System.currentTimeMillis()).tasks.single()) }
-    private fun createSource(id:String,create:()->TodoTask)=transaction { d ->
-        find(d,id) ?: create().also{appendTask(d,it)}
+    fun capture(title:String,day:String?=null)=transaction { d ->
+        val t=TodoTaskList.capture(TodoState(),title,System.currentTimeMillis()).tasks.single()
+        appendTask(d,t);if(day!=null)putDay(d,t.id,day)
     }
-    fun captureLinked(source:String,title:String,kind:String)=createSource(ActionBridge.taskId(source,kind)){
-        TodoTaskList.captureLinked(TodoState(),source,title,System.currentTimeMillis(),kind).tasks.single()
+    private fun findLinked(d:SQLiteDatabase,source:String,kind:String):TodoTask?=
+        ActionBridge.linkedIds(source,kind).firstNotNullOfOrNull { find(d,it) }
+
+    fun findLinked(source:String,kind:String)=findLinked(db,source,kind)
+    fun captureLinked(source:String,title:String,kind:String)=transaction { d ->
+        findLinked(d,source,kind) ?: TodoTaskList.captureLinked(TodoState(),source,title,System.currentTimeMillis(),kind).tasks.single().also{ appendTask(d,it) }
     }
-    fun captureCocoon(card:String,title:String)=createSource(TodoTaskList.cocoonId(card)){
-        TodoTaskList.captureCocoon(TodoState(),card,title,System.currentTimeMillis()).tasks.single()
+    fun captureCocoon(card:String,title:String)=transaction { d ->
+        val existing=find(d,TodoTaskList.cocoonId(card)) ?: if(card.matches(Regex("[A-Za-z0-9_-]{1,100}"))) findLinked(d,"horizon:"+card,"node") else null
+        existing ?: TodoTaskList.captureCocoon(TodoState(),card,title,System.currentTimeMillis()).tasks.single().also{appendTask(d,it)}
     }
     fun update(id:String,title:String,note:String,status:TodoStatus,expected:TodoTask?=null)=transaction { d ->
+        updateInside(d,id,title,note,status,expected)
+    }
+    fun edit(id:String,title:String,note:String,status:TodoStatus,expected:TodoTask,oldDay:String?,newDay:String?)=transaction { d ->
+        check(day(id)==oldDay){"行动已被修改"}
+        updateInside(d,id,title,note,status,expected)
+        if(status==TodoStatus.OPEN && oldDay!=newDay)putDay(d,id,newDay)
+    }
+    private fun updateInside(d:SQLiteDatabase,id:String,title:String,note:String,status:TodoStatus,expected:TodoTask?) {
         val previous=requireNotNull(find(d,id))
         check(expected==null || expected==previous) { "行动已被修改" }
         val result=TodoTaskList.update(TodoState(listOf(previous)),id,title,note,status,System.currentTimeMillis())
         val next=result.tasks.single()
         if(next!=previous) {
-            check(d.update("tasks",values(next),"id=?",arrayOf(id))==1)
+            check(d.update("tasks",values(next).apply { if(next.status!=TodoStatus.OPEN)putNull("plan_day") },"id=?",arrayOf(id))==1)
             result.pending.forEach{appendEvent(d,it)}
         }
     }
     fun acknowledge(id:String) {db.update("events",ContentValues().apply{put("sent",1)},"eid=? AND sent=0",arrayOf(id))}
-    fun removeOpen(id:String) {check(db.delete("tasks","id=? AND status='OPEN'",arrayOf(id))==1)}
+    fun removeOpen(id:String,expected:TodoTask?=null)=transaction {d->
+        val current=requireNotNull(find(d,id))
+        check(expected==null || expected==current){"行动已被修改"}
+        check(d.delete("tasks","id=? AND status='OPEN'",arrayOf(id))==1)
+    }
 }

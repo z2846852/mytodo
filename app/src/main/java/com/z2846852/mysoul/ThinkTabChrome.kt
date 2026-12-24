@@ -22,10 +22,10 @@ internal object ThinkTabChrome {
     const val SETTINGS_EXTRA = "think_settings_from_tab"
     data class Tab(val entry: String, val title: String, val symbol: String)
     val tabs = listOf(
-        Tab(ThinkLastTab.main(0), "首页", "☑"),
-        Tab(ThinkLastTab.BACKUP, "备份", "⇧"),
-        Tab(ThinkLastTab.main(6), "茧房", "✧"),
-        Tab(ThinkLastTab.main(7), "TXT", "▥")
+        Tab(ThinkLastTab.main(0), "今天", "TODAY"),
+        Tab(ThinkLastTab.BACKUP, "备份", "BACKUP"),
+        Tab(ThinkLastTab.main(7), "书架", "BOOKS"),
+        Tab(ThinkLastTab.main(8), "工具箱", "TOOLS")
     )
     fun selected(entry: String) = if (entry == ThinkLastTab.COMPUTER) ThinkLastTab.BACKUP else entry
     fun dp(a: Activity, value: Int) = (a.resources.displayMetrics.density * value + .5f).toInt()
@@ -50,7 +50,8 @@ internal object ThinkTabChrome {
     fun header(a: Activity, title: String, settings: () -> Unit, update: () -> Unit, home: (() -> Unit)? = null) =
         LinearLayout(a).apply {
             gravity = Gravity.CENTER_VERTICAL
-            addView(text(a, title, 22f, SoulColors.text, true).apply { gravity = Gravity.CENTER_VERTICAL },
+            addView(TodoDesign.emblem(a,"TODAY",SoulColors.green),LinearLayout.LayoutParams(dp(a,30),dp(a,30)).apply{marginEnd=dp(a,8)})
+            addView(text(a, title, 19f, SoulColors.text, true).apply { gravity = Gravity.CENTER_VERTICAL },
                 LinearLayout.LayoutParams(0, dp(a, 48), 1f))
             home?.let { openHome ->
                 addView(tap(a, "首页", "直接返回 My Todo 首页", openHome), LinearLayout.LayoutParams(dp(a, 52), dp(a, 48)))
@@ -78,16 +79,14 @@ internal object ThinkTabChrome {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
                 setPadding(0, dp(a, 6), 0, dp(a, 6))
                 minimumHeight = dp(a, 48)
-                isFocusable = true; isClickable = true; contentDescription = caption; isSelected = activeTab
-                if (activeTab) background = shape(a, SoulColors.selected, 16)
+                isFocusable = true; isClickable = true; contentDescription = when(tab.entry){ ThinkLastTab.main(0)->"首页"; ThinkLastTab.main(7)->"TXT"; else->caption }; isSelected = activeTab
+                background = TodoDesign.touch(a,if(activeTab) SoulColors.selected else SoulColors.panel,if(activeTab) SoulColors.selected else SoulColors.panel,16)
                 setOnClickListener { open(tab.entry) }
             }
-            item.addView(text(a, tab.symbol, 20f,
-                if (activeTab) SoulColors.purple else SoulColors.muted)
-                .apply { gravity = Gravity.CENTER })
-            item.addView(text(a, caption, 11f, if (activeTab) SoulColors.text else SoulColors.muted).apply {
+            item.addView(TodoGlyph(a,tab.symbol,if(activeTab)SoulColors.green else SoulColors.muted),LinearLayout.LayoutParams(dp(a,25),dp(a,25)))
+            item.addView(text(a, caption, 11f, if (activeTab) SoulColors.green else SoulColors.muted).apply {
                 gravity = Gravity.CENTER; maxLines = 1
-                setAutoSizeTextTypeUniformWithConfiguration(9, 11, 1, TypedValue.COMPLEX_UNIT_SP)
+                // Keep the system font scale: each label is only two or three characters.
             })
             addView(item, LinearLayout.LayoutParams(0, -2, 1f))
         }

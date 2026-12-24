@@ -1,7 +1,7 @@
 name: My Todo independent quality
 on:
   push:
-    branches: [main, qa/mytodo-split, qa/todo-actions]
+    branches: [main, qa/mytodo-split, qa/todo-actions, qa/todo-redesign]
     paths-ignore: ['data/**']
   pull_request:
     branches: [main]
@@ -39,7 +39,7 @@ jobs:
       - name: Build an isolated QA-only APK
         run: |
           set -euo pipefail
-          gradle :app:assembleDebug --no-daemon
+          gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK missing}}"
           tools="$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
           apk=app/build/outputs/apk/debug/app-debug.apk
@@ -58,11 +58,18 @@ jobs:
           "$tools/apksigner" sign --ks "$scratch/qa.p12" --ks-type PKCS12 --ks-key-alias qa \
             --ks-pass env:TODO_QA_KEY_PASSWORD --key-pass env:TODO_QA_KEY_PASSWORD \
             --v4-signing-enabled false --out MyTodo-QA-ONLY.apk "$apk"
+          # Android instrumentation and its target must have matching test signers.
+          # Never reuse or expose the release signing key.
+          test_apk=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          "$tools/apksigner" sign --ks "$scratch/qa.p12" --ks-type PKCS12 --ks-key-alias qa \
+            --ks-pass env:TODO_QA_KEY_PASSWORD --key-pass env:TODO_QA_KEY_PASSWORD \
+            --v4-signing-enabled false --out MyTodo-QA-Tests.apk "$test_apk"
           unset TODO_QA_KEY_PASSWORD
           check() {
             java --class-path "$tools/lib/apksigner.jar" scripts/VerifyTodoApk.java "$1" "$2"
           }
           check "$qa_fingerprint" MyTodo-QA-ONLY.apk
+          check "$qa_fingerprint" MyTodo-QA-Tests.apk
           wrong_pin="$(printf '%064d' 0)"
           if check "$wrong_pin" MyTodo-QA-ONLY.apk >"$scratch/wrong.log" 2>&1; then
             echo 'QA verification accepted a different certificate'
@@ -82,7 +89,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: MyTodo-QA-ONLY
-          path: MyTodo-QA-ONLY.apk
+          path: |
+            MyTodo-QA-ONLY.apk
+            MyTodo-QA-Tests.apk
           retention-days: 7
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
@@ -94,10 +103,10 @@ jobs:
             app/build/reports/
   action-ui-smoke:
     # This isolated device has synthetic state only and no credentials.
-    if: github.ref == 'refs/heads/qa/todo-actions'
+    if: github.ref == 'refs/heads/qa/todo-actions' || github.ref == 'refs/heads/qa/todo-redesign' || github.event_name == 'workflow_dispatch'
     needs: quality
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -137,7 +146,23 @@ jobs:
           adb -s emulator-5554 shell settings put global transition_animation_scale 0
           adb -s emulator-5554 shell settings put global animator_duration_scale 0
           adb -s emulator-5554 install MyTodo-QA-ONLY.apk
-          python3 scripts/qa_todo_actions_ui.py ui-evidence
+          # 720 physical pixels / 2.0 density = 360 dp; the app must still work
+          # at larger font scale without reducing the user's typography setting.
+          adb -s emulator-5554 shell wm size 720x1480
+          adb -s emulator-5554 shell wm density 320
+          adb -s emulator-5554 shell settings put system font_scale 1.20
+          # Keep all independent diagnostics, but fail the job if ANY required journey fails.
+          result=0
+          python3 scripts/qa_todo_actions_ui.py ui-evidence || result=1
+          python3 scripts/qa_todo_tools_ui.py ui-evidence || result=1
+          # Reader: real native view actions, synthetic content provider, no private repository.
+          adb -s emulator-5554 install MyTodo-QA-Tests.apk || result=1
+          adb -s emulator-5554 shell am instrument -w com.z2846852.mytodo.qa.test/com.z2846852.mysoul.ReadingJourneyInstrumentation | tee ui-evidence/reader-result.txt || result=1
+          grep -Fq 'PASS: query' ui-evidence/reader-result.txt || result=1
+          if grep -Fq 'FAIL:' ui-evidence/reader-result.txt; then result=1; fi
+          # This deliberately replaces only our disposable QA application's data.
+          python3 scripts/qa_action_plan_migration.py --serial emulator-5554 --allow-reset-qa || result=1
+          exit "$result"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
