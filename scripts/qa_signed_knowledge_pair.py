@@ -20,6 +20,21 @@ def foreground(pkg):
     if (p:=find(dump(),["Don’t allow","Don’t Allow","Deny","不允许"])) is not None: tap_node(p)
 
 
+def enter_graph():
+    foreground(THINK)
+    for _ in range(10):
+        nodes=dump()
+        if find(nodes,"月度认知复盘待完成",contains=True) is not None:
+            tap("稍后")
+            continue
+        if find(nodes,"已载入旧线索",contains=True) is not None: return
+        if (nav:=find(nodes,"认知","content-desc")) is not None:
+            tap_node(nav);break
+        time.sleep(.3)
+    else: raise AssertionError("Could not open the normal My Think cognition tab")
+    tap("3D 知识图谱",contains=True,scroll=True)
+
+
 def choose_result():
     # Never tap the search input itself or the keyboard suggestion.
     for _ in range(12):
@@ -65,11 +80,14 @@ def run():
     assert "SecurityException" in output or "Permission Denial" in output
     assert TITLE not in output and BODY not in output
     adb("install","pair-apk/think/MyThink-release.apk")
-    foreground(THINK);tap("认知",scroll=True);tap("3D 知识图谱",contains=True,scroll=True)
+    enter_graph()
     seek("已载入旧线索 1 条",contains=True,scroll=True)
     screenshot("03-offline-receipt-in-real-think")
     # Verify the actual title and source, not merely a total loaded count.
-    tap("搜索",scroll=True);tap(["标题、摘要、出处","查找知识与出处"],scroll=True)
+    tap("搜索",scroll=True)
+    seek("查找知识与出处",contains=True,scroll=True)
+    inputs=[n for n in dump() if (n.get("class") or "").endswith("EditText")]
+    if inputs: tap_node(inputs[0])  # The graph also automatically focuses this input.
     adb("shell","input","text",TITLE.replace(" ","%s"))
     choose_result()
     if find(dump(),BODY,contains=True) is None:
@@ -83,6 +101,13 @@ def run():
     seek("回填结果",scroll=True);seek(NOTE,scroll=True)
     assert find(dump(),"新建 My Todo 行动") is None
     screenshot("05-existing-action-reopened");tap("取消")
+
+    # The second offline import from the same unmodified source must keep one record.
+    adb("shell","am","force-stop",THINK)
+    enter_graph()
+    seek("已载入旧线索 1 条",contains=True,scroll=True)
+    assert find(dump(),"已载入旧线索 2 条",contains=True) is None
+    screenshot("06-second-open-still-one-source")
 
     print("PASS: synthetic original entered in official old Todo, normal signed upgrade, shell denied, offline original found in official Think graph, and that node reopened the old action with the pre-upgrade marker; no private files or GitHub credentials.")
 
