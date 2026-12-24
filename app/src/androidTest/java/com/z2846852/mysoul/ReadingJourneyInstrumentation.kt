@@ -35,7 +35,7 @@ class ReadingJourneyInstrumentation : Instrumentation() {
                 Build.MODEL.contains("sdk",true) || Build.HARDWARE in setOf("goldfish","ranchu"))) {
                 "Synthetic emulator with .qa application required"
             }
-            val activity=startActivitySync(Intent(targetContext,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            val activity=startActivitySync(Intent(targetContext,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(ThinkTabChrome.MAIN_EXTRA,ThinkLastTab.main(0)))
             val names=listOf("开篇","远方")
             val chapters=names.mapIndexed{i,n->TxtChapter(n,"txt/qa-example-reading/$i.txt")}
             val fixture=TxtBook("qa-example-reading","合成书甲","合成简介：树林",chapters,TxtOutline.File("txt/qa-example-reading/outline.txt"))
@@ -54,14 +54,20 @@ class ReadingJourneyInstrumentation : Instrumentation() {
             fun mount()=ui {
                 val root=LinearLayout(activity).apply{orientation=LinearLayout.VERTICAL}
                 body=LinearLayout(activity).apply{orientation=LinearLayout.VERTICAL}
-                val nav=View(activity);root.addView(body,LinearLayout.LayoutParams(-1,0,1f));root.addView(nav)
+                val nav=View(activity);root.addView(body,LinearLayout.LayoutParams(-1,0,1f));root.addView(nav,LinearLayout.LayoutParams(-1,0))
                 activity.setContentView(root)
                 page=TxtShelfPage(activity,body,nav,source,executor,{error("unexpected auth")})
                 page.open()
             }
             close={ui { page.close();prefs.edit().remove(fixture.id).commit();activity.finish() };Unit}
             fun await(label:String,condition:()->Boolean) {
-                repeat(100){ if(ui(condition))return;Thread.sleep(40) };error("Timed out: "+label)
+                repeat(200){ if(ui(condition))return;Thread.sleep(40) }
+                val diagnostics=ui {
+                    val stack=descendants(body).filterIsInstance<TextView>().take(24)
+                        .joinToString(" | "){ v -> v.text.toString().take(80)+" [shown="+v.isShown+",h="+v.height+"]" }
+                    "focused="+activity.hasWindowFocus()+", visible="+body.isShown+", viewport="+body.width+"x"+body.height+", nodes="+stack
+                }
+                error("Timed out: "+label+"; "+diagnostics)
             }
             fun element(title:String):View?=descendants(body).firstOrNull{
                 it.contentDescription?.toString()==title || it is TextView && it.text.toString()==title }
@@ -72,6 +78,7 @@ class ReadingJourneyInstrumentation : Instrumentation() {
                     check(node.performClick()){ label }
                 }
             }
+            await("foreground activity"){activity.hasWindowFocus()}
             mount()
             await("books"){element("合成书乙")!=null}
             ui { descendants(body).filterIsInstance<EditText>().single().setText("树林") }
