@@ -74,6 +74,16 @@ def result(title, status, note=None):
         tap("备注（选填）",scroll=True)
         adb("shell","input","text",note.replace(" ","%s"))
         back()
+        # A rotation used to dismiss the editor, losing a typed note and the
+        # selected outcome. It must neither lose the draft nor auto-save it.
+        adb("shell","settings","put","system","accelerometer_rotation",0)
+        for orientation in (1,0):
+            adb("shell","settings","put","system","user_rotation",orientation)
+            time.sleep(1)
+            seek("回填结果"); seek(note,scroll=True)
+        assert seek(status,scroll=True).get("checked")=="true"
+        before=next(t for t in state()["tasks"] if t["title"]==title)
+        assert before["status"]=="OPEN" and before["note"]==""
     tap("保存",scroll=True)
 
 
@@ -94,6 +104,26 @@ def actions():
     assert find(dump(),"回填待办结果：fixture freezer", "content-desc") is None
     tap("行动历史 · 1",scroll=True); seek("fixture freezer",prefix=True,scroll=True)
     screenshot("03-history-result")
+
+    # Result is closed but not erased. Separately exercise a still-open, scheduled action.
+    back()
+    capture("plan tomorrow")
+    tap("回填待办结果：plan tomorrow","content-desc",scroll=True)
+    tap("设置行动计划日期：","content-desc",prefix=True,scroll=True)
+    tap("明天"); tap("保存",scroll=True)
+    tap("待办筛选：以后","content-desc",scroll=True)
+    seek("回填待办结果：plan tomorrow","content-desc",scroll=True)
+    screenshot("07-upcoming-plan")
+    tap("待办筛选：未安排","content-desc",scroll=True)
+    assert find(dump(),"回填待办结果：plan tomorrow","content-desc") is None
+    tap("待办筛选：全部","content-desc",scroll=True)
+    tap("搜索待办","content-desc",scroll=True); tap("搜索关键词","content-desc")
+    adb("shell","input","text","impossiblefixture")
+    tap("查找")
+    seek("清除待办搜索","content-desc",scroll=True)
+    assert find(dump(),"回填待办结果：plan tomorrow","content-desc") is None
+    tap("清除待办搜索","content-desc",scroll=True)
+    seek("回填待办结果：plan tomorrow","content-desc",scroll=True)
 
     fixture(1); seek("回填待办结果：legacy open fixture","content-desc",scroll=True)
     tap("行动历史 · 1",scroll=True); seek("legacy done fixture",prefix=True,scroll=True)

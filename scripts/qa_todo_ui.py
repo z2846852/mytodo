@@ -73,7 +73,9 @@ def find(nodes, words, attr=None, prefix=False, contains=False):
 
 
 def seek(words, attr=None, prefix=False, contains=False, scroll=False):
-    for attempt in range(5):
+    direction = 1
+    visited = set()
+    for attempt in range(13 if scroll else 5):
         nodes = dump()
         node = find(nodes, words, attr, prefix, contains)
         if node is not None:
@@ -82,9 +84,18 @@ def seek(words, attr=None, prefix=False, contains=False, scroll=False):
             containers = [b for n in nodes if n.get("scrollable") == "true"
                           if len(b := bounds(n)) == 4 and b[3]-b[1] > 130]
             if containers:
+                signature = tuple((n.get("text"), n.get("content-desc"), n.get("bounds"))
+                                  for n in nodes if n.get("text") or n.get("content-desc"))
+                if (signature, direction) in visited:
+                    if direction < 0:
+                        break
+                    direction = -1
+                visited.add((signature, direction))
                 l,t,r,b = max(containers, key=lambda a: (a[3]-a[1])*(a[2]-a[0]))
                 x = (l+r)//2
-                adb("shell","input","swipe", x, t+(b-t)*4//5, x, t+(b-t)//5, 330)
+                near, far = t+(b-t)//5, t+(b-t)*4//5
+                a,z = (far, near) if direction>0 else (near, far)
+                adb("shell","input","swipe", x, a, x, z, 360)
         time.sleep(.25)
     raise AssertionError(f"Missing control {words!r}; visible: " +
                          " | ".join(n.get("text") or n.get("content-desc") or ""

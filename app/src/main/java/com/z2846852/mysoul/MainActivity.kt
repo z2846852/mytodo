@@ -83,6 +83,7 @@ class MainActivity : Activity() {
         val from = intent.getStringExtra(ThinkTabChrome.SETTINGS_EXTRA)?.takeIf(ThinkLastTab::valid)
         val entry = next ?: if (from != null || discard) ThinkLastTab.main(0) else ThinkLastTab.read(this)
         show(ThinkLastTab.mainIndex(entry))
+        if(!discard && state!=null)restoreActionSurface(state)
         ready = true
         bootApp.uiReady()
         syncActionHistory()
@@ -116,6 +117,7 @@ class MainActivity : Activity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        saveActionSurface(outState)
         outState.putString("quick_action_draft", quickDraft)
         outState.putString("tool_query", toolbox.query)
         outState.putString("tool_group", toolbox.group?.name)
@@ -252,7 +254,7 @@ class MainActivity : Activity() {
         val today=java.time.LocalDate.now()
         val inbox=ui.box(body)
         inbox.addView(ui.text("快速记录",18f,colors.text,true))
-        inbox.addView(ui.text(if(actionLane==PlanLane.TODAY) "记到今天；不需要先填细节。" else "先记下来，想好哪天做再安排。",13f,colors.muted))
+        inbox.addView(ui.text(when(actionLane){PlanLane.TODAY -> "记到今天；不需要先填细节。";PlanLane.UPCOMING -> "记到明天；之后可选其他日期。";else -> "先记下来，想好哪天做再安排。"},13f,colors.muted))
         ui.spacer(inbox,7)
         val capture=ui.row().apply { background=ui.surface(colors.bg,14,colors.line);setPadding(dp(8),0,dp(3),0) }
         inbox.addView(capture)
@@ -273,11 +275,10 @@ class MainActivity : Activity() {
         fun add(){
             val value=title.text.toString().trim()
             if(value.isEmpty()){title.error="请输入待办标题";return}
-            runCatching { tasks.capture(value, if(actionLane==PlanLane.TODAY)java.time.LocalDate.now().toString() else null) }
+            runCatching { tasks.capture(value, when(actionLane){PlanLane.TODAY -> java.time.LocalDate.now().toString();PlanLane.UPCOMING -> java.time.LocalDate.now().plusDays(1).toString();else -> null}) }
                 .onSuccess {
                     getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(title.windowToken,0)
                     title.setText("");openStart=0;openSearch=""
-                    if(actionLane==PlanLane.UPCOMING)actionLane=PlanLane.INBOX
                     refreshHome()
                     body.announceForAccessibility("已记入待办："+value)
                 }.onFailure { title.error="未保存，原稿保留，请重试" }
@@ -334,13 +335,42 @@ class MainActivity : Activity() {
         else -> "完成、没做和备注都保存在本机。"
     }
 
-    private fun editTask(task:TodoTask, fromHistory:Boolean=false) {
-        TodoTaskEditor(this,tasks,task).open(
-            afterSave={if(screen==0)refreshHome();if(fromHistory)showTodoHistory();syncActionHistory()},
-            afterCancel={if(fromHistory)showTodoHistory()},
-            deleteOpen={ AlertDialog.Builder(this).setTitle("删除本机待办？").setMessage("已归档的行动历史不会删除。")
-                .setNegativeButton("取消",null).setPositiveButton("删除"){_,_->
-                    runCatching{tasks.removeOpen(task.id)}.onFailure{toast("未删除")};refreshHome()
+    private var editorTask:TodoTask?=null
+    private var editorIsHistory=false
+    private var editorView:TodoTaskEditor?=null
+
+    private fun clearActiveEditor(){editorTask=null;editorIsHistory=false;editorView=null}
+
+    private fun saveActionSurface(out:Bundle){
+        out.putInt("outcome_start",historyStart);out.putInt("outcome_scroll",historyScrollY)
+        out.putString("outcome_filter",historyFilter?.name);out.putString("outcome_query",historySearch)
+        out.putBoolean("outcome_show",todoHistory?.isShowing==true)
+        editorView?.draft()?.let { draft ->
+            editorTask?.let { out.putString("outcome_base",TodoTaskList.json(it).toString());out.putBundle("outcome_draft",draft)
+                out.putBoolean("outcome_return",editorIsHistory) }
+        }
+    }
+
+    private fun restoreActionSurface(state:Bundle){
+        historyStart=state.getInt("outcome_start",0).coerceAtLeast(0);historyScrollY=state.getInt("outcome_scroll",0).coerceAtLeast(0)
+        historyFilter=TodoStatus.entries.find{it!=TodoStatus.OPEN && it.name==state.getString("outcome_filter")}
+        historySearch=state.getString("outcome_query").orEmpty()
+        val original=state.getString("outcome_base")?.let { runCatching{TodoTaskList.task(org.json.JSONObject(it))}.getOrNull() }
+        if(original!=null && state.getBundle("outcome_draft")!=null){
+            // Use the ORIGINAL pre-edit value: restoring a draft over a newer external update must fail, not overwrite.
+            editTask(original,state.getBoolean("outcome_return"),state.getBundle("outcome_draft"))
+        }else if(state.getBoolean("outcome_show"))showTodoHistory()
+    }
+
+    private fun editTask(task:TodoTask, fromHistory:Boolean=false, draft:Bundle?=null) {
+        editorTask=task;editorIsHistory=fromHistory
+        val editor=TodoTaskEditor(this,tasks,task);editorView=editor
+        editor.open(draft,
+            afterSave={clearActiveEditor();if(screen==0)refreshHome();if(fromHistory)showTodoHistory();syncActionHistory()},
+            afterCancel={clearActiveEditor();if(fromHistory)showTodoHistory()},
+            deleteOpen={ val entered=editor.draft();AlertDialog.Builder(this).setTitle("删除本机待办？").setMessage("已归档的行动历史不会删除。")
+                .setNegativeButton("取消"){_,_->editTask(task,fromHistory,entered)}.setOnCancelListener{editTask(task,fromHistory,entered)}.setPositiveButton("删除"){_,_->
+                    clearActiveEditor();runCatching{tasks.removeOpen(task.id,task)}.onFailure{toast("行动已变动，未删除")};if(screen==0)refreshHome()
                 }.show() })
     }
 

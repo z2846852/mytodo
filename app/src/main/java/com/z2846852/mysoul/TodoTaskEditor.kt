@@ -14,6 +14,9 @@ internal class TodoTaskEditor(private val activity:Activity,private val tasks:To
     private var snapshot:(()->Bundle)?=null
     fun draft()=snapshot?.invoke()
     fun open(draft:Bundle?=null,afterSave:()->Unit,afterCancel:()->Unit={},deleteOpen:(()->Unit)?=null) {
+        val expected = draft?.getString("base_task")?.let { raw ->
+            runCatching{TodoTaskList.task(org.json.JSONObject(raw))}.getOrNull()?.takeIf { it.id==task.id }
+        } ?: task
         val initialDay = if(draft?.containsKey("base_day")==true) draft.getString("base_day") else runCatching{tasks.day(task.id)}.getOrElse{
             Toast.makeText(activity,"无法读取原计划，未修改这条行动",Toast.LENGTH_LONG).show();afterCancel();return
         }
@@ -78,8 +81,15 @@ internal class TodoTaskEditor(private val activity:Activity,private val tasks:To
             filters = arrayOf(android.text.InputFilter.LengthFilter(TodoTaskList.MAX_NOTE))
         }
         form.addView(note)
+        val count=runCatching{tasks.revisionsCount(task.id)}.getOrDefault(0)
+        if(count>0) {
+            val ui=ActionListViews(activity)
+            form.addView(ui.ctl("查看历次结果 · "+count,"查看这条行动的历次结果",SoulColors.panel,SoulColors.green){
+                showRevisions(0)
+            })
+        }
         fun status()=buttons.entries.single{it.value.id==states.checkedRadioButtonId}.key
-        snapshot={Bundle().apply{putString("base_day",initialDay);putString("planned",chosenDay);putString("title",title.text.toString());putString("note",note.text.toString());putString("status",status().name)}}
+        snapshot={Bundle().apply{putString("base_task",TodoTaskList.json(expected).toString());putString("base_day",initialDay);putString("planned",chosenDay);putString("title",title.text.toString());putString("note",note.text.toString());putString("status",status().name)}}
         val dialog=AlertDialog.Builder(activity).setTitle("回填结果")
             .setView(ScrollView(activity).apply{addView(form)})
             .setNegativeButton("取消"){_,_->afterCancel()}.setOnCancelListener{afterCancel()}
@@ -88,9 +98,34 @@ internal class TodoTaskEditor(private val activity:Activity,private val tasks:To
             }.show()
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             if(title.text.toString().isBlank()){title.error="请输入待办标题";return@setOnClickListener}
-            runCatching{tasks.edit(task.id,title.text.toString(),note.text.toString(),status(),task,initialDay,chosenDay)}
+            runCatching{tasks.edit(task.id,title.text.toString(),note.text.toString(),status(),expected,initialDay,chosenDay)}
                 .onSuccess{dialog.dismiss();afterSave()}
                 .onFailure{Toast.makeText(activity,if(it.message=="行动已被修改")"行动已在别处修改，取消并重新打开可查看最新记录" else "未保存，原内容和当前输入保留",Toast.LENGTH_LONG).show()}
         }
+    }
+    /** Read-only event snapshots: reopening never overwrites earlier outcomes, even when Diary is not configured. */
+    private fun showRevisions(start:Int) {
+        val ui=ActionListViews(activity)
+        val loaded=runCatching { tasks.revisionsCount(task.id) to tasks.revisions(task.id,start) }.getOrElse {
+            Toast.makeText(activity,"历次结果暂时无法读取，原记录保留",Toast.LENGTH_SHORT).show();return
+        }
+        val (count,items)=loaded
+        val panel=ui.column().apply{setPadding(dp(20),0,dp(20),dp(8))}
+        panel.addView(ui.text("只读记录。改回待办后，之前写过的结果也在这里。",13f,SoulColors.muted))
+        val date=java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT)
+        items.forEach { event->
+            ui.spacer(panel,10)
+            val label=if(event.status==TodoStatus.OPEN)"重新打开" else event.status.label
+            val time=event.updatedAt?.let{date.format(java.util.Date(it))} ?: "没有记录时间"
+            panel.addView(ui.text(label+" · "+time,14f,SoulColors.green,true))
+            panel.addView(ui.text(event.title,16f,SoulColors.text))
+            if(event.note.isNotBlank())panel.addView(ui.text(event.note,14f,SoulColors.muted))
+            ui.spacer(panel,8);ui.line(panel)
+        }
+        val d=AlertDialog.Builder(activity).setTitle("历次结果 · "+count)
+            .setView(ScrollView(activity).apply{addView(panel)}).setPositiveButton("返回编辑",null)
+        if(start>0)d.setNeutralButton("上一页"){_,_->showRevisions((start-TodoTaskStore.PAGE).coerceAtLeast(0))}
+        if(start+items.size<count)d.setNegativeButton("下一页"){_,_->showRevisions(start+TodoTaskStore.PAGE)}
+        d.show()
     }
 }

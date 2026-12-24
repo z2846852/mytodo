@@ -109,6 +109,13 @@ internal class TodoTaskStore(context:Context) {
                 while(c.moveToNext()) add(PlannedAction(TodoTaskList.task(JSONObject(c.getString(0))),c.getString(1),c.getInt(2)!=0))
             } }
     }
+    fun revisionsCount(taskId:String):Int=count("SELECT count(*) FROM events WHERE task_id=?",arrayOf(taskId))
+    fun revisions(taskId:String,start:Int):List<TodoTask> {
+        require(start>=0)
+        return db.rawQuery("SELECT payload FROM events WHERE task_id=? ORDER BY seq DESC LIMIT "+PAGE+" OFFSET "+start,arrayOf(taskId)).use { c ->
+            buildList { while(c.moveToNext()) add(TodoTaskList.task(JSONObject(c.getString(0)))) }
+        }
+    }
     fun pending(limit:Int):List<TodoResult> {
         require(limit in 1..100)
         return db.rawQuery("SELECT eid,payload FROM events WHERE sent=0 ORDER BY seq LIMIT "+limit,null).use { c->
@@ -147,5 +154,9 @@ internal class TodoTaskStore(context:Context) {
         }
     }
     fun acknowledge(id:String) {db.update("events",ContentValues().apply{put("sent",1)},"eid=? AND sent=0",arrayOf(id))}
-    fun removeOpen(id:String) {check(db.delete("tasks","id=? AND status='OPEN'",arrayOf(id))==1)}
+    fun removeOpen(id:String,expected:TodoTask?=null)=transaction {d->
+        val current=requireNotNull(find(d,id))
+        check(expected==null || expected==current){"行动已被修改"}
+        check(d.delete("tasks","id=? AND status='OPEN'",arrayOf(id))==1)
+    }
 }
