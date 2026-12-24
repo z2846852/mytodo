@@ -43,7 +43,7 @@ def enter_graph():
             tap("稍后")
             continue
         if find(nodes,"已载入旧线索",contains=True) is not None: return
-        if (nav:=find(nodes,"认知","content-desc")) is not None:
+        if (nav:=find(nodes,"认知","content-desc",prefix=True)) is not None:
             tap_node(nav);break
         time.sleep(.3)
     else: raise AssertionError("Could not open the normal My Think cognition tab")
