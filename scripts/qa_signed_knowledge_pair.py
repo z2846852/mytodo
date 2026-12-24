@@ -4,7 +4,7 @@ No test APK, account, provider impersonation, private file read/write, or adb ru
 """
 import subprocess
 import time
-from qa_todo_ui import adb, back, dump, fail_artifact, find, screenshot, seek, SERIAL, tap, tap_node
+from qa_todo_ui import adb, back, bounds, dump, fail_artifact, find, screenshot, seek, SERIAL, tap, tap_node
 
 TODO="com.z2846852.mytodo"
 THINK="com.z2846852.mysoul"
@@ -50,11 +50,36 @@ def enter_graph():
     tap("3D 知识图谱",contains=True,scroll=True)
 
 
+def on_screen(n):
+    x1,y1,x2,y2=bounds(n)
+    return x2-x1>3 and y2-y1>3
+
+
+def card_control(words,*,contains=False):
+    # Chromium includes descendants clipped completely outside this scrolling
+    # details card. A text match alone proves neither visibility nor usability.
+    for _ in range(16):
+        nodes=dump()
+        hit=find([n for n in nodes if on_screen(n)],words,contains=contains)
+        if hit is not None:
+            return hit
+        cards=[bounds(n) for n in nodes if n.get("package")==THINK and
+               n.get("class")=="android.view.View" and n.get("scrollable")=="true" and
+               on_screen(n) and bounds(n)[3]-bounds(n)[1]>130]
+        if not cards: break
+        x1,y1,x2,y2=max(cards,key=lambda b:b[3])
+        middle=(x1+x2)//2
+        # Deliberately avoid both the graph canvas and the horizontal native toolbar.
+        adb("shell","input","swipe",middle,y2-20,middle,y1+25,500)
+        time.sleep(.3)
+    raise AssertionError(f"The graph detail card did not visibly expose {words!r}")
+
+
 def choose_result():
     # Never tap the search input itself or the keyboard suggestion.
     for _ in range(12):
         nodes=dump()
-        choices=[n for n in nodes if not (n.get("class") or "").endswith("EditText")
+        choices=[n for n in nodes if on_screen(n) and not (n.get("class") or "").endswith("EditText")
                  and n.get("package")==THINK and
                  any(TITLE in (n.get(k) or "") for k in ("text","content-desc"))]
         if choices:
@@ -109,14 +134,10 @@ def run():
     if inputs: tap_node(inputs[0])  # The graph also automatically focuses this input.
     adb("shell","input","text",TITLE.replace(" ","%s"))
     choose_result()
-    if find(dump(),BODY,contains=True) is None:
-        tap(["证据 ","出处与备注"],prefix=True,scroll=True)
-        seek(BODY,contains=True,scroll=True);screenshot("04-original-source-in-graph")
-        tap("关闭",scroll=True)
-    else: screenshot("04-original-source-in-graph")
+    card_control(BODY,contains=True);screenshot("04-original-source-in-graph")
     # The handoff of an original is not a re-created task. A marker known only
     # to the older task must be present in the existing action's editor.
-    tap("建立或查看行动",scroll=True)
+    tap_node(card_control("建立或查看行动"))
     seek("回填结果",scroll=True);seek(NOTE,scroll=True)
     assert find(dump(),"新建 My Todo 行动") is None
     screenshot("05-existing-action-reopened");tap("取消")
