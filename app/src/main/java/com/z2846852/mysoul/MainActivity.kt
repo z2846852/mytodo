@@ -82,11 +82,12 @@ class MainActivity : Activity() {
         val next = intent.getStringExtra(ThinkTabChrome.MAIN_EXTRA)?.takeIf(ThinkLastTab::valid)
         val from = intent.getStringExtra(ThinkTabChrome.SETTINGS_EXTRA)?.takeIf(ThinkLastTab::valid)
         val entry = next ?: if (from != null || discard) ThinkLastTab.main(0) else ThinkLastTab.read(this)
-        show(ThinkLastTab.mainIndex(entry))
+        show(if (next == null && from == null && !discard && state?.getBoolean("migration_tools_open") == true) 6 else ThinkLastTab.mainIndex(entry))
         if(!discard && state!=null)restoreActionSurface(state)
         ready = true
         bootApp.uiReady()
         syncActionHistory()
+        syncCocoonMigration()
         if (entry in setOf(ThinkLastTab.BACKUP, ThinkLastTab.COMPUTER) && state == null) ThinkTabChrome.open(this, entry)
         from?.let { settings(it) }
         intent.removeExtra(ThinkTabChrome.MAIN_EXTRA)
@@ -118,6 +119,7 @@ class MainActivity : Activity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         saveActionSurface(outState)
+        outState.putBoolean("migration_tools_open", screen == 6)
         outState.putString("quick_action_draft", quickDraft)
         outState.putString("tool_query", toolbox.query)
         outState.putString("tool_group", toolbox.group?.name)
@@ -169,7 +171,7 @@ class MainActivity : Activity() {
         txtPage = null
         actionSyncSummary = null
         screen = next.takeIf { it in listOf(0, 6, 7, 8) } ?: 0
-        ThinkLastTab.save(this, ThinkLastTab.main(screen))
+        if (screen != 6) ThinkLastTab.save(this, ThinkLastTab.main(screen))
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(colors.bg) }
         root.setOnApplyWindowInsetsListener { v, insets ->
             if (Build.VERSION.SDK_INT >= 30) {
@@ -197,7 +199,7 @@ class MainActivity : Activity() {
             homeScroll = null
             root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
         }
-        val nav = ThinkTabChrome.navigation(this, ThinkLastTab.main(screen)) { entry ->
+        val nav = ThinkTabChrome.navigation(this, if (screen == 6) "migration_settings" else ThinkLastTab.main(screen)) { entry ->
             if (entry == ThinkLastTab.BACKUP) ThinkTabChrome.open(this, entry)
             else if (ThinkLastTab.mainIndex(entry) != screen) show(ThinkLastTab.mainIndex(entry))
         }
@@ -231,7 +233,6 @@ class MainActivity : Activity() {
             TodoToolCatalog.Target.WANTS -> showWants()
             TodoToolCatalog.Target.EXPERIMENTS -> ResearchOverview.open(this,prefs,WelfareHistory.catalog(this,prefs)) {}
             TodoToolCatalog.Target.EXPERIMENT_LOG -> experimentQueue()
-            TodoToolCatalog.Target.COCOON -> show(6)
             TodoToolCatalog.Target.BOOKS -> show(7)
             TodoToolCatalog.Target.BACKUP -> ThinkTabChrome.open(this,ThinkLastTab.BACKUP)
             TodoToolCatalog.Target.COMPUTER -> ThinkTabChrome.open(this,ThinkLastTab.COMPUTER)
@@ -584,6 +585,7 @@ class MainActivity : Activity() {
         var dialog: AlertDialog? = null
         label(panel, updater.versionSummary())
         button(panel, "数据与权限说明") { TodoDataGuide.show(this) }
+        button(panel, "茧房资料迁移") { dialog?.setOnDismissListener(null); dialog?.dismiss(); show(6) }
         button(panel, if (qaBuild) "QA 版本说明" else "检查并更新 My Todo") { checkUpdates(menu = true) }
         button(panel, "从文件导入本地资料") {
             pickMigration {
@@ -597,7 +599,7 @@ class MainActivity : Activity() {
             configureActionHistory()
         }
         label(panel, "私有 My Diary", 18f)
-        label(panel, "TXT、茧房和心愿复用原私有资料路径。Todo 不读取 Think 的凭据，需单独授权；本机待办不用登录。")
+        label(panel, "TXT 和心愿使用原私有资料路径。Todo 不读取 Think 的凭据，需单独授权；本机待办不用登录。")
         val pat = EditText(this).apply {
             hint = "GitHub PAT"; isSingleLine = true
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -653,6 +655,7 @@ class MainActivity : Activity() {
     @Deprecated("Used for Android SAF document picker.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if(requestCode==COCOON_EXPORT_REQUEST){exportCocoonMigration(resultCode,data);return}
         if (requestCode != MIGRATION_REQUEST || resultCode != RESULT_OK) return
         val uri = data?.data ?: return
         if (uri.scheme != "content") return
@@ -691,190 +694,87 @@ class MainActivity : Activity() {
 
     private companion object { const val MIGRATION_REQUEST = 9321 }
 
-    private var horizonSyncing=false
-    private var horizonMessage=""
-    private fun syncHorizon(upload:Boolean){
-        if(horizonSyncing)return
-        if(token.isBlank()){toast("请先在设置里配置私有 My Diary 的 GitHub 凭据");return}
-        val local=HorizonLocal(this)
-        val snapshot=runCatching{local.state()}.getOrElse{
-            toast("本机茧房历史无法读取，已保留原数据");return
-        }
-        val credentials=token
-        horizonSyncing=true
-        horizonMessage=if(upload)"正在上传标记…" else "正在下载卡片与标记…"
-        if(screen==6)show(6)
-        executor.execute{
-            val result=runCatching{
-                val cloud=HorizonCloud(applicationContext,credentials)
-                val catalog=if(upload)null else cloud.catalog()
-                val remote=if(upload)cloud.upload(snapshot.events,snapshot.remoteSeen) else cloud.read()
-                require(remote.sha!=null||!snapshot.remoteSeen){"远端历史文件找不到，本机记录保留"}
-                remote to catalog
-            }
-            runOnUiThread{
-                if(isDestroyed||isFinishing)return@runOnUiThread
-                horizonSyncing=false
-                val merged=result.mapCatching{(remote,catalog)->
-                    val latest=local.state()
-                    val events=HorizonHistory.merge(latest.events,remote.events)
-                    local.persist(HorizonLocal.State(events,remote.events,latest.remoteSeen||remote.sha!=null))
-                    catalog?.let(local::saveCatalog)
-                    if(upload)"上传已核对" else "下载完成"
-                }
-                horizonMessage=merged.getOrElse{
-                    "同步未完成，本机保留："+(it.message?:"请重试").replace(credentials,"[凭据]").take(110)
-                }
-                if(screen==6)show(6)
-            }
-        }
-    }
-    private val horizonDeskState = HorizonDesk.State()
+    private var horizonSyncing = false
+    private var migrationState = "正在核对本机旧资料…"
+    private var migrationEnvelope: String? = null
+    private var migrationView: TextView? = null
+    private val COCOON_EXPORT_REQUEST = 9322
+
+    /** This is a status/transfer entry, not a second knowledge browser. */
     private fun horizon() {
-        val storage = getSharedPreferences("horizon_notes", MODE_PRIVATE)
-        val local = HorizonLocal(this)
-        val notes = runCatching { HorizonNotes.decode(storage.getString("notes", null) ?: "[]") }.getOrElse {
-            label(body, "本机记录无法读取，已保留原数据。", 14f); return
+        label(body, "茧房资料迁移", 24f)
+        label(body, "知识与认知统一在 My Think 的知识图谱。原卡片、笔记、标记和关联行动编号保留；这里不再维护第二套知识库。", 14f)
+        migrationView = label(body, migrationState, 14f)
+        button(body, "刷新迁移状态") { syncCocoonMigration() }
+        val relayOn=prefs.getBoolean("cocoon_graph_private_relay_v1",false)
+        button(body, if(relayOn) "关闭私仓中转" else "开启私仓中转") {
+            if(relayOn) { prefs.edit().putBoolean("cocoon_graph_private_relay_v1",false).apply();show(6);syncCocoonMigration() }
+            else AlertDialog.Builder(this).setTitle("用私有日记仓库中转旧资料？")
+                .setMessage("同一部手机不需要开启：打开正式版 My Think 知识图谱即可本机读取。开启后，仅把旧笔记、来源、反应和关联行动编号交给已核验的私有 My Diary；不上传其他待办、标题或结果。")
+                .setNegativeButton("取消",null).setPositiveButton("开启"){_,_->prefs.edit().putBoolean("cocoon_graph_private_relay_v1",true).apply();show(6);syncCocoonMigration()}.show()
         }
-        val state = runCatching { local.state() }.getOrElse {
-            label(body, "本机标记历史无法读取，已保留原数据。", 14f); return
+        button(body, "导出迁移文件") {
+            if(migrationEnvelope==null){toast("本机副本尚未就绪，请重试迁移");syncCocoonMigration();return@button}
+            @Suppress("DEPRECATION")
+            startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/json").putExtra(Intent.EXTRA_TITLE,"Cocoon-graph-intake.json"),COCOON_EXPORT_REQUEST)
         }
-        val catalog = runCatching { local.catalog() }
-        val cards = HorizonFilter.cards(notes, catalog.getOrDefault(emptyList()), state.events)
-        val confirmed = state.confirmed.mapTo(hashSetOf()) { it.id }
-        val message = if (catalog.isFailure) "已保存的同步卡片未能读取，本机手记仍可查看。原数据保留。" else horizonMessage
-        HorizonDesk(this, body, horizonDeskState, cards, state.events,
-            state.events.count { it.id !in confirmed }, message, horizonSyncing,
-            add = {
-                val kinds = HorizonKind.entries
-                AlertDialog.Builder(this).setTitle("这条线索属于哪一类？")
-                    .setItems(kinds.map { it.label + "｜" + it.description }.toTypedArray()) { _, i -> editHorizon(notes, null, kinds[i]) }
-                    .setNegativeButton("取消", null).show()
-            },
-            sync = ::syncHorizon,
-            open = { card, close -> showHorizonNote(notes, card.note, card.source, close) }
-        ).render()
+        if(migrationEnvelope==null&&!horizonSyncing)syncCocoonMigration()
     }
 
-    private fun showHorizonNote(notes:List<HorizonNote>,note:HorizonNote,fact:HorizonFacts.Entry?,onClose:()->Unit={}){
-        val local=HorizonLocal(this)
-        val original=runCatching{local.state()}.getOrElse{toast("本机历史无法读取，未改动");return}
-        val originalMarks=HorizonHistory.latest(original.events)[note.id].orEmpty()
-        val view=LinearLayout(this).apply{
-            orientation=LinearLayout.VERTICAL;setPadding(dp(20),dp(4),dp(20),dp(8))
-        }
-        label(view, (if (fact == null) "本机手记" else "同步卡片") + "  /  " + (fact?.topic ?: note.kind.label), 14f)
-        label(view, note.detail, 18f)
-        label(view, "来源可以打开核对。下面的标记只代表你自己的判断，不会改写卡片。", 13f)
-        listOfNotNull(fact?.source,fact?.extraSource).forEachIndexed{i,url->
-            button(view,if(fact?.extraSource==null)"查看出处" else "查看出处 ${i+1}"){
-                runCatching{startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url)))}
-                    .onFailure{toast("无法打开出处")}
-            }
-        }
-        val actionButton=Button(this).apply {
-            fun linked()=tasks.find(TodoTaskList.cocoonId(note.id))
-            fun caption(){text=if(linked()!=null) "打开这条线索的行动" else "把这条线索变成行动"}
-            caption();isAllCaps=false
-            setOnClickListener {
-                val task=linked()
-                if(task!=null) TodoTaskEditor(this@MainActivity,tasks,task).open(afterSave={caption();syncActionHistory()})
-                else {
-                    val edit=EditText(this@MainActivity).apply{hint="具体要学或验证什么？";setText(note.title.take(TodoTaskList.MAX_TITLE))}
-                    val prompt=AlertDialog.Builder(this@MainActivity).setTitle("新建学习或验证行动").setView(edit)
-                        .setNegativeButton("取消",null).setPositiveButton("加入待办",null).show()
-                    prompt.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener save@{
-                        val draft=edit.text.toString().trim()
-                        if(draft.length !in 1..TodoTaskList.MAX_TITLE){edit.error="请填 1 至 280 字";return@save}
-                        runCatching{tasks.captureCocoon(note.id,draft)}.onSuccess{prompt.dismiss();caption();toast("行动已保存")}
-                            .onFailure{edit.error="未能保存"}
+    private fun syncCocoonMigration() {
+        if(horizonSyncing)return
+        horizonSyncing=true
+        val credentials=token
+        executor.execute {
+            var envelope:String?=null
+            var stageText="本机迁移副本未生成；原资料保留。"
+            val r=runCatching {
+                val p=CocoonIntake.captureTodo(applicationContext)
+                envelope=p.raw
+                val notes=p.body.getJSONArray("notes").length()
+                val facts=p.body.getJSONArray("catalog").length()
+                val events=p.body.getJSONObject("reactions").getJSONArray("events").length()
+                stageText="本机已保留：笔记 $notes 条、卡片 $facts 条、标记 $events 条。"
+                when{
+                    !CocoonIntake.hasData(p)->stageText+" 没有待迁移的旧资料。"
+                    !prefs.getBoolean("cocoon_graph_private_relay_v1",false)->stageText+" 打开本机 My Think 知识图谱即可接收，无需联网。"
+                    credentials.isBlank()||qaBuild->stageText+" 私仓未连接；仍可在本机接收或离线导出。"
+                    else->{
+                        val cloud=CocoonIntake.PrivateRepo(credentials)
+                        for(item in CocoonIntake.held(applicationContext).filter{CocoonIntake.hasData(it)&&it.source=="com.z2846852.mytodo"}){
+                            val key="cocoon_relay_ack_v1:"+item.sha
+                            if(!prefs.getBoolean("cocoon_graph_private_relay_v1",false))break
+                            if(!prefs.getBoolean(key,false)){ cloud.upload(item); check(prefs.edit().putBoolean(key,true).commit()) }
+                        }
+                        if(!prefs.getBoolean("cocoon_graph_private_relay_v1",false))return@runCatching stageText+" 私仓中转已关闭。"
+                        stageText+" 私有日记副本已回读验证；打开 My Think 知识图谱同步即可接收。"
                     }
                 }
             }
-        }
-        view.addView(actionButton)
-        val choices=HorizonAxis.entries.associateWith{axis->
-            label(view,axis.label,14f)
-            val previous=originalMarks[axis]?.value
-            val options=HorizonReaction.choices(axis,previous==HorizonReaction.OLD_KNOWN).sortedBy{it.visible()}
-            val control=android.widget.Spinner(this).apply{
-                adapter=android.widget.ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,options.map{it.label})
-                setSelection(options.indexOfFirst{it==previous}.coerceAtLeast(0))
-                contentDescription=axis.label
-                minimumHeight=dp(48)
-            }
-            view.addView(control,LinearLayout.LayoutParams(-1,-2))
-            options to control
-        }
-        val entries=original.events.filter{it.card==note.id}.asReversed()
-        if(entries.isNotEmpty())button(view,"看变化历史 · ${entries.size} 次"){
-            val date=java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT)
-            AlertDialog.Builder(this).setTitle("标记历史")
-                .setItems(entries.map{
-                    (if(it.time==0L)"旧版导入" else date.format(java.util.Date(it.time)))+
-                        " · "+it.value.axis.label+"："+it.value.label
-                }.toTypedArray(),null).setPositiveButton("关闭",null).show()
-        }
-        val builder=AlertDialog.Builder(this).setTitle(note.title)
-            .setView(ScrollView(this).apply{addView(view)})
-            .setNegativeButton("取消",null).setPositiveButton("保存",null)
-        if(fact==null)builder.setNeutralButton("编辑"){_,_->editHorizon(notes,note,note.kind)}
-        val dialog=builder.create();dialog.setOnDismissListener{onClose()};dialog.show()
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
-            val result=runCatching{
-                val now=local.state()
-                val changes=choices.mapNotNull{(axis,selection)->
-                    val v=selection.first[selection.second.selectedItemPosition]
-                    val before=originalMarks[axis]?.value
-                    if(v==before||(before==null&&!v.visible()))null
-                    else HorizonEvent(java.util.UUID.randomUUID().toString(),note.id,v,System.currentTimeMillis())
-                }
-                if(changes.isNotEmpty())local.persist(now.copy(events=HorizonHistory.merge(now.events,changes)))
-            }
-            result.onSuccess{dialog.dismiss();if(screen==6)show(6)}
-                .onFailure{toast("标记未保存，原记录保留")}
-        }
-    }
-    private fun editHorizon(current:List<HorizonNote>,old:HorizonNote?,kind:HorizonKind){
-        val editor=LinearLayout(this).apply{
-            orientation=LinearLayout.VERTICAL;setPadding(dp(20),dp(4),dp(20),dp(8))
-        }
-        val title=android.widget.EditText(this).apply{
-            hint="标题";setSingleLine(true);setText(old?.title.orEmpty())
-            filters=arrayOf(android.text.InputFilter.LengthFilter(120))
-        }
-        val detail=android.widget.EditText(this).apply{
-            hint=kind.prompt;gravity=Gravity.TOP;minLines=3;maxLines=6
-            inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            setText(old?.detail.orEmpty())
-            filters=arrayOf(android.text.InputFilter.LengthFilter(2000))
-        }
-        editor.addView(title);editor.addView(detail)
-        val dialog=AlertDialog.Builder(this).setTitle(kind.label)
-            .setView(editor).setNegativeButton("取消",null).setPositiveButton("保存",null).create()
-        dialog.show()
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
-            val heading=title.text.toString().trim()
-            val bodyText=detail.text.toString().trim()
-            if(heading.isEmpty()){title.error="请填标题";return@setOnClickListener}
-            if(bodyText.isEmpty()){detail.error="请填内容";return@setOnClickListener}
-            val note=HorizonNote(old?.id?:java.util.UUID.randomUUID().toString(),kind,heading,bodyText)
-            // Re-read in the write operation; an open card must not overwrite a newer note.
-            val storage=getSharedPreferences("horizon_notes",MODE_PRIVATE)
-            val save=dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-            save.isEnabled=false
-            executor.execute{
-                val saved=runCatching{
-                    val latest=HorizonNotes.decode(storage.getString("notes",null)?:"[]")
-                    if (old != null && latest.find { it.id == old.id } != old) return@runCatching false
-                    storage.edit().putString("notes",HorizonNotes.encode(HorizonNotes.upsert(latest,note))).commit()
-                }.getOrDefault(false)
-                runOnUiThread{
-                    if(isDestroyed||isFinishing)return@runOnUiThread
-                    if(saved){dialog.dismiss();if(screen==6)show(6)}
-                    else {save.isEnabled=true;toast("保存失败，原记录未改动")}
-                }
+            runOnUiThread {
+                horizonSyncing=false
+                if(envelope!=null)migrationEnvelope=envelope
+                migrationState=r.getOrElse{stageText+" 网络或读取失败，原数据保留，可重试。"}
+                if(screen==6&&!isDestroyed&&!isFinishing)migrationView?.text=migrationState
             }
         }
     }
- }
+
+    private fun exportCocoonMigration(resultCode:Int,data:Intent?) {
+        if(resultCode!=RESULT_OK)return
+        val uri=data?.data ?: return
+        if(uri.scheme!="content")return
+        val raw=migrationEnvelope ?: return
+        executor.execute {
+            val r=runCatching {
+                CocoonIntake.parse(raw)
+                requireNotNull(contentResolver.openOutputStream(uri,"wt")).use{it.write(raw.toByteArray(Charsets.UTF_8))}
+            }
+            runOnUiThread {
+                if(isDestroyed||isFinishing)return@runOnUiThread
+                toast(if(r.isSuccess)"已导出迁移文件；未确认图谱接收" else "导出失败，本机副本仍保留")
+            }
+        }
+    }
+}

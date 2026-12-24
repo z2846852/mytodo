@@ -29,7 +29,6 @@ internal class TodoGlyph(private val a:Activity, private val key:String, private
         when(key) {
             "TODAY"->{rect(3,5,21,21,4f);line(3,10,21,10);line(8,3,8,7);line(16,3,16,7);path(8,15,11,18,16,13)}
             "BACKUP"->{path(3,15,3,20,21,20,21,15);line(12,16,12,3);path(7,8,12,3,17,8)}
-            "COCOON"->{path(12,2,15,9,22,12,15,15,12,22,9,15,2,12,9,9,12,2)}
             "BOOKS"->{rect(3,4,8,20,1f);rect(8,4,13,20,1f);path(14,6,18,5,22,19,18,20,14,6)}
             "TOOLS"->{rect(3,3,10,10,2f);rect(14,3,21,10,2f);rect(3,14,10,21,2f);rect(14,14,21,21,2f)}
             "HISTORY"->{circle(12,12,8.5f);path(12,7,12,12,16,14)}

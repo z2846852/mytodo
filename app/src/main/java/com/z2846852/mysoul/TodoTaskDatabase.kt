@@ -76,6 +76,20 @@ internal class TodoTaskStore(context:Context) {
     private fun find(d:SQLiteDatabase,id:String):TodoTask? =
         d.rawQuery("SELECT payload FROM tasks WHERE id=?",arrayOf(id)).use { if(it.moveToFirst()) TodoTaskList.task(JSONObject(it.getString(0))) else null }
     fun find(id:String)=find(db,id)
+    /** Link-only handoff. Never export unrelated tasks, results, notes, or titles; include orphaned source cards. */
+    fun legacyGraphLinks():org.json.JSONArray = db.rawQuery(
+        "SELECT id,payload FROM tasks WHERE instr(payload,?)>0 ORDER BY id",arrayOf("\"cocoonSource\"")
+    ).use { cur -> org.json.JSONArray().apply {
+        while(cur.moveToNext()){
+            val id=cur.getString(0)
+            val value=JSONObject(cur.getString(1))
+            if(!value.isNull("cocoonSource")){
+                val source=value.getString("cocoonSource")
+                require(id==TodoTaskList.cocoonId(source))
+                put(JSONObject().put("card_id",source).put("task_id",id))
+            }
+        }
+    } }
     fun historyCount(filter:TodoStatus?)=if(filter==null) count("SELECT COUNT(*) FROM tasks WHERE status!='OPEN'") else count("SELECT COUNT(*) FROM tasks WHERE status=?",arrayOf(filter.name))
     // One indexed existence check per visible row; never scan all pending events to display a page.
     fun page(open:Boolean,filter:TodoStatus?,start:Int):List<Pair<TodoTask,Boolean>> {
@@ -126,14 +140,16 @@ internal class TodoTaskStore(context:Context) {
         val t=TodoTaskList.capture(TodoState(),title,System.currentTimeMillis()).tasks.single()
         appendTask(d,t);if(day!=null)putDay(d,t.id,day)
     }
-    private fun createSource(id:String,create:()->TodoTask)=transaction { d ->
-        find(d,id) ?: create().also{appendTask(d,it)}
+    private fun findLinked(d:SQLiteDatabase,source:String,kind:String):TodoTask?=
+        ActionBridge.linkedIds(source,kind).firstNotNullOfOrNull { find(d,it) }
+
+    fun findLinked(source:String,kind:String)=findLinked(db,source,kind)
+    fun captureLinked(source:String,title:String,kind:String)=transaction { d ->
+        findLinked(d,source,kind) ?: TodoTaskList.captureLinked(TodoState(),source,title,System.currentTimeMillis(),kind).tasks.single().also{ appendTask(d,it) }
     }
-    fun captureLinked(source:String,title:String,kind:String)=createSource(ActionBridge.taskId(source,kind)){
-        TodoTaskList.captureLinked(TodoState(),source,title,System.currentTimeMillis(),kind).tasks.single()
-    }
-    fun captureCocoon(card:String,title:String)=createSource(TodoTaskList.cocoonId(card)){
-        TodoTaskList.captureCocoon(TodoState(),card,title,System.currentTimeMillis()).tasks.single()
+    fun captureCocoon(card:String,title:String)=transaction { d ->
+        val existing=find(d,TodoTaskList.cocoonId(card)) ?: if(card.matches(Regex("[A-Za-z0-9_-]{1,100}"))) findLinked(d,"horizon:"+card,"node") else null
+        existing ?: TodoTaskList.captureCocoon(TodoState(),card,title,System.currentTimeMillis()).tasks.single().also{appendTask(d,it)}
     }
     fun update(id:String,title:String,note:String,status:TodoStatus,expected:TodoTask?=null)=transaction { d ->
         updateInside(d,id,title,note,status,expected)

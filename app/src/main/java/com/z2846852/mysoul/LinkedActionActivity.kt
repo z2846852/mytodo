@@ -15,7 +15,7 @@ class LinkedActionActivity : Activity() {
         if(!ActionBridge.validKind(kind) || callingPackage!=ActionBridge.THINK || !ActionBridge.official(packageManager,ActionBridge.THINK) ||
             intent.action!=ActionBridge.ACTION || !ActionBridge.valid(src)){finish();return}
         val store=TodoTaskStore(this)
-        val existing=runCatching { store.find(ActionBridge.taskId(src,kind)) }.getOrElse {
+        val existing=runCatching { store.findLinked(src,kind) }.getOrElse {
             Toast.makeText(this,"本机行动暂时无法读取，原内容未改动",Toast.LENGTH_LONG).show();finish();return
         }
         if(existing!=null){

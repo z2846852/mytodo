@@ -19,6 +19,8 @@
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
     <queries><package android:name="com.z2846852.mysoul"/></queries>
     <application android:name=".ThinkApp" android:icon="@drawable/mytodo_launcher" android:roundIcon="@drawable/mytodo_launcher" android:label="${todoAppLabel}" android:allowBackup="false" android:theme="@style/SoulTheme" android:usesCleartextTraffic="false">
+        <!-- Separate official app identities; content is read-only and every call verifies both pinned signers. -->
+        <provider android:name=".CocoonIntakeProvider" android:authorities="${applicationId}.cocoon.intake" android:exported="true" android:grantUriPermissions="false" tools:ignore="ExportedContentProvider"/>
         <service android:name=".WelfareSyncJobService" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
         <activity android:name="com.journeyapps.barcodescanner.CaptureActivity"
             android:exported="false" android:screenOrientation="unspecified"

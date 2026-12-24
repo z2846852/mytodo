@@ -22,6 +22,17 @@ internal object ActionBridge {
         require(valid(id)&&validKind(kind))
         return UUID.nameUUIDFromBytes(("mythink:"+kind+":v1:"+id).toByteArray(Charsets.UTF_8)).toString()
     }
+    /**
+     * Imported legacy cards retain the same human-authored record ID in Think.
+     * An existing normal node keeps its established ID; fall back to the stable
+     * former Cocoon ID only for this reserved node namespace. No title matching.
+     */
+    fun linkedIds(id:String,kind:String):List<String> {
+        val primary=taskId(id,kind)
+        val card=if(kind=="node" && id.startsWith("horizon:")) id.removePrefix("horizon:")
+            .takeIf{ it.matches(Regex("[A-Za-z0-9_-]{1,100}")) } else null
+        return if(card==null) listOf(primary) else listOf(primary,TodoTaskList.cocoonId(card))
+    }
     @Suppress("DEPRECATION")
     fun official(pm:PackageManager,pkg:String):Boolean = runCatching {
         val hex=when(pkg){THINK->THINK_CERT; TODO->TODO_CERT; else->return false}

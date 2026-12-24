@@ -24,7 +24,6 @@ internal object ThinkTabChrome {
     val tabs = listOf(
         Tab(ThinkLastTab.main(0), "今天", "TODAY"),
         Tab(ThinkLastTab.BACKUP, "备份", "BACKUP"),
-        Tab(ThinkLastTab.main(6), "茧房", "COCOON"),
         Tab(ThinkLastTab.main(7), "书架", "BOOKS"),
         Tab(ThinkLastTab.main(8), "工具箱", "TOOLS")
     )

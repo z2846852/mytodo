@@ -73,7 +73,7 @@ internal class ActionListViews(val a: Activity) {
         }
         strip.addView(content,LinearLayout.LayoutParams(0,-2,1f))
         content.addView(text(task.title,17f,c.text,true).apply {maxLines=2;ellipsize=TextUtils.TruncateAt.END})
-        val source=when {task.cocoonSource!=null -> "来自 My Todo 茧房";task.thinkSource!=null&&task.sourceKind=="node" -> "来自 My Think 知识点"
+        val source=when {task.cocoonSource!=null -> "来自旧线索";task.thinkSource!=null&&task.sourceKind=="node" -> "来自 My Think 知识点"
             task.thinkSource!=null -> "来自 My Think 纠偏记录";else->null}
         val tags=listOfNotNull(entry.day?.let{ActionPlan.caption(it,today)},source).joinToString(" · ")
         if(tags.isNotEmpty())content.addView(text(tags,12f,if(entry.day!=null)c.amber else c.muted))

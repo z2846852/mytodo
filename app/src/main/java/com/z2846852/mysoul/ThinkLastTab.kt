@@ -10,7 +10,7 @@ internal object ThinkLastTab {
     const val GALLERY = "gallery"
     const val COMPUTER = "computer_album"
     const val BACKUP = "album_backup"
-    private val mainTabs = setOf(0, 6, 7, 8)
+    private val mainTabs = setOf(0, 7, 8)
     fun main(n: Int) = "main:" + (n.takeIf { it in mainTabs } ?: 0)
     fun mainIndex(tab: String?) = tab?.takeIf { it.startsWith("main:") }?.removePrefix("main:")?.toIntOrNull()?.takeIf { it in mainTabs } ?: 0
     fun valid(tab: String?) = tab in setOf(BACKUP, COMPUTER) ||

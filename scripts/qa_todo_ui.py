@@ -130,7 +130,7 @@ def fail_artifact(name):
 
 def enter(page):
     """Tap the native bottom item or the documented toolbox shortcut."""
-    labels = {"home": "首页", "cocoon": "茧房", "txt":"TXT", "backup":"备份","tools":"工具箱"}
+    labels = {"home": "首页", "txt":"TXT", "backup":"备份","tools":"工具箱"}
     # A visible page caption may match a navigation label. Use the actual
     # accessible navigation control instead (not an unrelated matching title).
     tap(labels[page], "content-desc")

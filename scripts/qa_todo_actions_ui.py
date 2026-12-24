@@ -34,9 +34,10 @@ def state():
             db.close()
 
 
-def write_pref(file, key, value):
+def write_pref(file, key, value, extra=None):
     node = ET.Element("map")
-    ET.SubElement(node, "string", {"name":key}).text = json.dumps(value)
+    for k,v in {key:value, **(extra or {})}.items():
+        ET.SubElement(node, "string", {"name":k}).text = json.dumps(v)
     # Feed through adb push so a shell string can never eat the payload or misparse '>'.
     with tempfile.TemporaryDirectory() as d:
         p = Path(d)/"synthetic.xml"
@@ -44,6 +45,38 @@ def write_pref(file, key, value):
         adb("push", str(p), "/data/local/tmp/mytodo-synthetic-prefs.xml")
         data = adb("exec-out","cat","/data/local/tmp/mytodo-synthetic-prefs.xml")
         adb("shell","-T","run-as",PKG,"sh","-c", "'cat > "+file+"'", input=data)
+
+
+def staged_evidence(original, event, linked_id):
+    """Read only the synthetic QA app's private offline intake; never access a real Diary."""
+    path="no_backup/cocoon-graph-intake-v1"
+    for _ in range(25):
+        try:
+            names=adb("shell","run-as",PKG,"ls",path).decode().split()
+        except subprocess.SubprocessError:
+            names=[]
+        for name in names:
+            # AtomicFile may briefly expose a new temp alongside the immutable snapshot.
+            if not (name.endswith(".json") and len(name)==69):
+                continue
+            raw=adb("exec-out","run-as",PKG,"cat",path+"/"+name)
+            envelope=json.loads(raw)
+            assert envelope["schema"]==1 and envelope["kind"]=="cocoon.graph-intake"
+            payload=envelope["payload_json"]
+            digest=hashlib.sha256(payload.encode("utf-8")).hexdigest()
+            assert envelope["sha256"]==digest and name==digest+".json"
+            body=json.loads(payload)
+            if not body["notes"]: continue
+            assert body["source_app"]=="com.z2846852.mytodo"
+            assert body["notes"]==original, body["notes"]
+            assert body["reactions"]=={"schema":1,"events":[event]}
+            assert body["confirmed_reactions"]=={"schema":1,"events":[]}
+            assert body["remote_history_seen"] is False
+            assert body["linked_actions"]==[{"card_id":"synthetic-card","task_id":linked_id}]
+            assert body["catalog"]==[] and body["legacy_marks"]=={}
+            return name,raw
+        time.sleep(.3)
+    raise AssertionError("No offline intake for the synthetic original note")
 
 
 def fixture(count):
@@ -91,10 +124,18 @@ def actions():
     launch()
     seek("快速添加待办标题","content-desc")
     screenshot("01-home-empty")
-    enter("cocoon"); seek("记第一条线索",scroll=True)
-    assert not any("认知差集与纠正线索" in n.get("text","") or
-                   "100 条事实" in n.get("text","") for n in dump())
-    screenshot("02-cocoon-empty")
+    # The old knowledge browser is gone, on fresh installs and upgrades alike.
+    # Four live bottom destinations, no knowledge graph, cue editor or second review desk.
+    nav=dump()
+    assert all(find(nav,k,"content-desc") is not None for k in ("首页","备份","TXT","工具箱"))
+    assert find(nav,["茧房","茧房星图","探索手记","旧线索与关联行动"]) is None
+    enter("tools")
+    assert find(dump(),["茧房","茧房星图","探索手记","旧线索与关联行动","茧房资料迁移"]) is None
+    enter("home"); tap("设置","content-desc")
+    tap("茧房资料迁移",scroll=True)
+    assert find(dump(),["记第一条线索","记线索","线索清单","星图浏览"]) is None
+    screenshot("02-migration-only")
+    stop(); launch()
     enter("home"); capture("01 freezer")
     assert not state()["pending"]
     result("01 freezer","未完成（不做了）","02 not enough room")
@@ -134,16 +175,35 @@ def actions():
     assert snapshot["pending"][-1]["task"]["title"]=="04 after cap"
     stop(); launch(); seek("快速添加待办标题","content-desc")
     assert len(state()["pending"])==1501
-    enter("cocoon"); tap("card fixture",contains=True,scroll=True)
-    tap("把这条线索变成行动",scroll=True); tap("加入待办")
-    tap("打开这条线索的行动",scroll=True); tap("已完成"); tap("保存")
-    tap("打开这条线索的行动",scroll=True); seek("回填结果"); tap("取消")
-    snapshot = state()
-    rows = [r for r in snapshot["tasks"] if r.get("cocoonSource")=="synthetic-card"]
-    assert len(rows)==1 and rows[0]["status"]=="DONE"
-    digest = hashlib.md5(b"mytodo:cocoon:v1:synthetic-card").digest()
-    assert rows[0]["id"]==str(uuid.UUID(bytes=digest,version=3))
-    assert len(snapshot["pending"])==1502
+    # The removed legacy page cannot be used to create facts or to edit raw notes.
+    # Independently upgrade an existing linked action and verify its original ID and
+    # mixed-script source survive a normal result round-trip. The previous 1501 rows
+    # were already verified above; only this disposable QA package is reset here.
+    adb("shell","pm","clear",PKG)
+    adb("shell","run-as",PKG,"mkdir","-p","shared_prefs")
+    digest=hashlib.md5(b"mytodo:cocoon:v1:synthetic-card").digest()
+    prior_id=str(uuid.UUID(bytes=digest,version=3))
+    legacy={"id":prior_id,"title":"05 linked task","status":"OPEN","note":"",
+            "createdAt":None,"updatedAt":None,"resolvedAt":None,"cocoonSource":"synthetic-card"}
+    write_pref(PREFS,"todo_local_tasks_v1",{"schema":2,"tasks":[legacy],"pending":[]})
+    original=[{"id":"synthetic-card","title":"學習用戶原話 / 简体","kind":"TRIAL","detail":"留存：測試＆原文"}]
+    event={"id":"40000000-0000-4000-8000-000000000009","card":"synthetic-card","value":"UNSURE","time_ms":12345}
+    local_reactions={"local":{"schema":1,"events":[event]},
+                     "confirmed":{"schema":1,"events":[]},"seen":False}
+    write_pref("shared_prefs/horizon_notes.xml","notes",original,
+               extra={"reaction_state_v1":local_reactions})
+    launch()
+    first_package=staged_evidence(original,event,prior_id)
+    result("05 linked task","已完成")
+    stop(); launch()
+    snapshot=state()
+    assert len(snapshot["tasks"])==1 and len(snapshot["pending"])==1
+    row=snapshot["tasks"][0]
+    assert row["id"]==prior_id and row.get("cocoonSource")=="synthetic-card" and row["status"]=="DONE"
+    assert first_package==staged_evidence(original,event,prior_id), "Restart or action result rewrote unchanged source material"
+    prefs=ET.fromstring(adb("exec-out","run-as",PKG,"cat","shared_prefs/horizon_notes.xml"))
+    assert json.loads(prefs.find("./string[@name='notes']").text)==original, "Private original text was transformed"
+    assert json.loads(prefs.find("./string[@name='reaction_state_v1']").text)==local_reactions
 
     # Shell is not a trusted Think caller. A simple intent must never bypass confirmation,
     # disclose the matching action, or alter the task/outbox. This is a negative test only.
@@ -152,8 +212,18 @@ def actions():
         "--es","source_id","untrusted-fixture","--es","action_title","untrusted-fixture")
     time.sleep(.5)
     assert state()==snapshot and find(dump(),["新建 My Todo 行动","untrusted-fixture"]) is None
+    # To test a rejection, verify the authority is installed first. A missing
+    # provider / crashed app must not be reported as a successful privacy check.
+    authority=PKG+".cocoon.intake"
+    registration=adb("shell","dumpsys","package",PKG).decode()
+    assert authority in registration, "The installed QA APK does not register the transfer authority"
+    denied=subprocess.run(["adb","-s",SERIAL,"shell","content","query","--uri",
+                           "content://"+authority+"/v1/snapshots"],capture_output=True,timeout=30)
+    reply=(denied.stdout+denied.stderr).decode(errors="replace")
+    assert "SecurityException" in reply or "Permission Denial" in reply, "Untrusted caller was not explicitly refused: "+reply[:300]
+    assert first_package[0][:64] not in reply and "payload_json" not in reply
     print("PASS: offline capture, closed-with-note, history, no fictitious time, 1501 durable "
-          "results, one exact Cocoon ID on reopen, unauthorized Think caller rejected")
+          "results, four-tab actions-only navigation, original linked ID and mixed-script raw retained, stable verified evidence digest across restart, unauthorized Think caller rejected")
 
 
 if __name__=="__main__":

@@ -103,9 +103,12 @@ internal object TodoTaskList {
         return checked(state.copy(tasks = listOf(TodoTask(id, title.trim(), createdAt = now, updatedAt = now, cocoonSource = card)) + state.tasks))
     }
 
+    fun findLinked(state:TodoState,source:String,kind:String):TodoTask? =
+        ActionBridge.linkedIds(source,kind).firstNotNullOfOrNull { id -> state.tasks.firstOrNull{it.id==id} }
+
     fun captureLinked(state:TodoState,source:String,title:String,now:Long,kind:String="correction"):TodoState {
         val id=ActionBridge.taskId(source,kind)
-        if(state.tasks.any{it.id==id})return state
+        if(findLinked(state,source,kind)!=null)return state
         return checked(state.copy(tasks=listOf(TodoTask(id,title.trim(),createdAt=now,updatedAt=now,thinkSource=source,sourceKind=kind))+state.tasks))
     }
 

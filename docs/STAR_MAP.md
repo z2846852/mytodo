@@ -1,4 +1,6 @@
-# 星图的可读性
+# 星图的可读性（旧版设计记录）
+
+> 当前 Todo 的心愿工具保留；下文关于旧茧房/认知浏览的设计不属于当前 Todo。知识由 My Think 管理。
 
 - 借鉴 [Sigma.js 的标签筛选](https://github.com/jacomyal/sigma.js/blob/main/packages/sigma/src/core/labels.ts)：
   不是把每个名字都变小硬塞进屏幕。按屏幕实际字宽排版，优先保留正在看的星、分类名与已点亮的星；

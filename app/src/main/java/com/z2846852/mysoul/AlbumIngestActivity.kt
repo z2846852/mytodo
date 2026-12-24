@@ -705,7 +705,7 @@ class AlbumIngestActivity : Activity() {
         val ui = AlbumDeskStyle(this)
         val sheet = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(4), dp(14), 0) }
         val summary = ui.text("", 14f, SoulColors.muted)
-        val query = android.widget.EditText(this).apply { hint = "按文件夹名称或路径查找"; setSingleLine(true) }
+        val query = android.widget.EditText(this).apply { hint = "搜索文件夹"; contentDescription = "按文件夹名称或路径查找"; setSingleLine(true) }
         val sort = ui.button("排序：已选优先") {}
         var largest = false
         var listing = AlbumFolderBrowser.visible(inventory.folders, "", old, largest)
