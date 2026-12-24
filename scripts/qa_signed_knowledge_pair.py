@@ -20,6 +20,21 @@ def foreground(pkg):
     if (p:=find(dump(),["Don’t allow","Don’t Allow","Deny","不允许"])) is not None: tap_node(p)
 
 
+def choose_trial():
+    # The older chooser animates above a native dashboard. Only repeat if that exact
+    # original chooser is still present; never press through into another activity.
+    for attempt in range(6):
+        nodes=dump()
+        if find(nodes,"标题") is not None:
+            return
+        if find(nodes,"添加哪种记录？") is not None:
+            row=find(nodes,"还没做过",prefix=True)
+            if row is not None:
+                tap_node(row)
+        time.sleep(.85)
+    seek("标题")
+
+
 def enter_graph():
     foreground(THINK)
     for _ in range(10):
@@ -54,10 +69,14 @@ def run():
     packages=adb("shell","pm","list","packages").decode().splitlines()
     assert not any("package:"+p in packages for p in (TODO,THINK)), "Refusing to touch an existing app install"
     assert adb("shell","settings","get","global","airplane_mode_on").strip()==b"1"
+    for key in ("window_animation_scale","transition_animation_scale","animator_duration_scale"):
+        adb("shell","settings","put","global",key,"0")
+    adb("shell","wm","size","720x1480"); adb("shell","wm","density","320")
+    adb("shell","wm","dismiss-keyguard")
     adb("install","pair-apk/previous/MyTodo-release.apk")
     foreground(TODO)
     tap("茧房","content-desc");tap("新增本机记录","content-desc")
-    tap("还没做过",prefix=True); tap("标题");adb("shell","input","text",TITLE.replace(" ","%s"))
+    choose_trial(); tap("标题");adb("shell","input","text",TITLE.replace(" ","%s"))
     tap("最小的一步",prefix=True,scroll=True);adb("shell","input","text",BODY.replace(" ","%s"))
     back();tap("保存")
     tap("查看全部记录","content-desc");tap(TITLE,contains=True)
