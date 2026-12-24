@@ -11,6 +11,7 @@ THINK="com.z2846852.mysoul"
 ACT="/com.z2846852.mysoul.MainActivity"
 TITLE="06 native pair"
 BODY="07 source evidence"
+NOTE="08 exact prior action"
 
 
 def foreground(pkg):
@@ -47,7 +48,10 @@ def run():
     tap("查看全部记录","content-desc");tap(TITLE,contains=True)
     seek(BODY,contains=True,scroll=True)
     tap("把这条线索变成行动",scroll=True);tap("加入待办")
-    seek("打开这条线索的行动",scroll=True);screenshot("01-created-in-old-signed-todo")
+    tap("打开这条线索的行动",scroll=True)
+    tap("备注（选填）",scroll=True);adb("shell","input","text",NOTE.replace(" ","%s"));back()
+    tap("保存",scroll=True);seek("打开这条线索的行动",scroll=True)
+    screenshot("01-created-in-old-signed-todo")
     # Android itself refuses the upgrade if production signatures don't match.
     adb("install","-r","pair-apk/todo/MyTodo-release.apk");foreground(TODO)
     assert find(dump(),["茧房","探索手记"]) is None
@@ -67,9 +71,20 @@ def run():
     # Verify the actual title and source, not merely a total loaded count.
     tap("搜索",scroll=True);tap(["标题、摘要、出处","查找知识与出处"],scroll=True)
     adb("shell","input","text",TITLE.replace(" ","%s"))
-    choose_result();seek(BODY,contains=True,scroll=True)
-    screenshot("04-original-source-in-graph")
-    print("PASS: synthetic original entered in official old Todo, normal signed upgrade, shell denied, offline original found in official Think graph; no private files or GitHub credentials.")
+    choose_result()
+    if find(dump(),BODY,contains=True) is None:
+        tap(["证据 ","出处与备注"],prefix=True,scroll=True)
+        seek(BODY,contains=True,scroll=True);screenshot("04-original-source-in-graph")
+        tap("关闭",scroll=True)
+    else: screenshot("04-original-source-in-graph")
+    # The handoff of an original is not a re-created task. A marker known only
+    # to the older task must be present in the existing action's editor.
+    tap("建立或查看行动",scroll=True)
+    seek("回填结果",scroll=True);seek(NOTE,scroll=True)
+    assert find(dump(),"新建 My Todo 行动") is None
+    screenshot("05-existing-action-reopened");tap("取消")
+
+    print("PASS: synthetic original entered in official old Todo, normal signed upgrade, shell denied, offline original found in official Think graph, and that node reopened the old action with the pre-upgrade marker; no private files or GitHub credentials.")
 
 if __name__=="__main__":
     try: run()

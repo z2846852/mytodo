@@ -99,7 +99,7 @@ internal object TodoTaskList {
 
     fun captureCocoon(state: TodoState, card: String, title: String, now: Long): TodoState {
         val id = cocoonId(card)
-        if (state.tasks.any { it.id == id }) return state
+        if (state.tasks.any { it.id == id } || (card.matches(Regex("[A-Za-z0-9_-]{1,100}")) && findLinked(state,"horizon:"+card,"node")!=null)) return state
         return checked(state.copy(tasks = listOf(TodoTask(id, title.trim(), createdAt = now, updatedAt = now, cocoonSource = card)) + state.tasks))
     }
 
