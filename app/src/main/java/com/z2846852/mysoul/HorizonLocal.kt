@@ -1,6 +1,9 @@
 package com.z2846852.mysoul
 
 import android.content.Context
+import android.util.AtomicFile
+import java.io.File
+import java.io.FileNotFoundException
 import org.json.JSONObject
 
 /** Persist the local outbox and last verified remote snapshot atomically in one preference. */
@@ -38,5 +41,49 @@ internal class HorizonLocal(private val context:Context){
         HorizonFacts.parse(raw)
         require(prefs.edit().putString("facts_catalog_v1",raw)
             .putBoolean("facts_catalog_verified_remote_v2", true).commit()){"无法保存下载的卡片"}
+    }
+
+    private companion object {
+        val correctionLock = Any()
+        var revision = 0L
+    }
+
+    // 大文件单独保存，避免每次记录标记时都重写整份对话。
+    private fun correctionFile() = AtomicFile(File(context.noBackupFilesDir, "atlas-corrections-v1.json"))
+    data class Snapshot(val data: HorizonCorrections?, val revision: Long)
+
+    fun corrections(): Snapshot = synchronized(correctionLock) {
+        val file = correctionFile()
+        val input = try { file.openRead() } catch (missing: FileNotFoundException) {
+            if (file.baseFile.exists()) throw missing
+            return@synchronized Snapshot(null, revision)
+        }
+        val raw = input.use {
+            require(it.channel.size() <= HorizonCorrections.MAX_BYTES)
+            it.readBytes().decodeToString(throwOnInvalidSequence = true)
+        }
+        Snapshot(HorizonCorrections.parse(raw), revision)
+    }
+
+    fun saveCorrections(raw: String, previous: Snapshot): HorizonCorrections {
+        val next = HorizonCorrections.parse(raw)
+        previous.data?.let { old ->
+            require(next.retains(old))
+            if (old.retains(next)) return old
+        }
+        synchronized(correctionLock) {
+            check(previous.revision == revision)
+            val file = correctionFile()
+            val out = file.startWrite()
+            try {
+                out.write(raw.toByteArray(Charsets.UTF_8))
+                file.finishWrite(out)
+                revision++
+            } catch (failure: Throwable) {
+                file.failWrite(out)
+                throw failure
+            }
+        }
+        return next
     }
 }

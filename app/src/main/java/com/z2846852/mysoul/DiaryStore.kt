@@ -194,13 +194,17 @@ internal class DiaryRemote(context:Context,private val token:String, private val
         }finally{c.disconnect()}
     }
     private fun remote(name:String,branch:String):RemoteBook = remoteFile(path(name),branch)?:error("日记文件不存在")
-    private fun remoteFile(filePath:String,branch:String,optional:Boolean=false,maxBytes:Int=MAX_GIT_FILE_BYTES):RemoteBook?{
+    private fun remoteFile(filePath:String,branch:String,optional:Boolean=false,maxBytes:Int=MAX_GIT_FILE_BYTES,
+                           expectedPath:String?=null):RemoteBook?{
         // Object media type also returns metadata for files above 1 MiB, where
         // GitHub omits inline Base64 content. Fetch raw bytes from the immutable blob SHA.
         val metadata=try{readApi(filePath+"?ref="+enc(branch),"application/vnd.github.object+json",4_000_000)}
             catch(e:MissingFile){if(optional)return null else throw e}
         val j=JSONObject(metadata.toString(Charsets.UTF_8))
         check(j.optString("type")=="file"){"不支持的日记文件格式"}
+        if (expectedPath != null) {
+            check(j.optString("path") == expectedPath && !j.has("target") && !j.has("submodule_git_url"))
+        }
         val id=j.getString("sha")
         check(id.matches(Regex("[0-9a-f]{40}"))){"无效的远端文件 SHA"}
         val size=j.getLong("size")
@@ -213,6 +217,12 @@ internal class DiaryRemote(context:Context,private val token:String, private val
             .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
         check(text.toByteArray(Charsets.UTF_8).contentEquals(bytes)){"原始编码无法无损往返"}
         return RemoteBook(id,text)
+    }
+    // 纠正线索只读。沿用私有仓库核验、大文件按 SHA 下载及原始字节校验。
+    fun corrections(): String? {
+        val path = "data/knowledge/atlas/corrections.json"
+        return remoteFile("/contents/$path", checkPrivate(), optional = true,
+            maxBytes = HorizonCorrections.MAX_BYTES, expectedPath = path)?.text
     }
     // Read-only: txt/ is not a diary book and never enters DiaryStore or its upload queue.
     private fun txtFile(path:String, revision:String):String {

@@ -38,6 +38,7 @@ class MainActivity : Activity() {
     private val archive by lazy { Archive(this) }
     private val tasks by lazy { TodoTaskStore(prefs) }
     private val executor = Executors.newSingleThreadExecutor()
+    private val correctionWorker = Executors.newSingleThreadExecutor()
     private val txtWorker = Executors.newSingleThreadExecutor()
     private val bootApp get() = application as ThinkApp
     private lateinit var body: LinearLayout
@@ -108,6 +109,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         txtPage?.close()
         txtWorker.shutdownNow()
+        correctionWorker.shutdownNow()
         executor.shutdown()
         super.onDestroy()
     }
@@ -594,6 +596,9 @@ class MainActivity : Activity() {
 
     private var horizonSyncing=false
     private var horizonMessage=""
+    private val corrections by lazy {
+        HorizonCorrectionPanel(this, correctionWorker, { token }, { tasks.capture(it) })
+    }
     private fun syncHorizon(upload:Boolean){
         if(horizonSyncing)return
         if(token.isBlank()){toast("请先在设置里配置私有 My Diary 的 GitHub 凭据");return}
@@ -605,6 +610,7 @@ class MainActivity : Activity() {
         horizonSyncing=true
         horizonMessage=if(upload)"正在上传标记…" else "正在下载卡片与标记…"
         if(screen==6)show(6)
+        if (!upload) corrections.refresh()
         executor.execute{
             val result=runCatching{
                 val cloud=HorizonCloud(applicationContext,credentials)
@@ -661,9 +667,9 @@ class MainActivity : Activity() {
                 }.setNegativeButton("关闭",null).show()
         }
         tools.addView(diaryTap("列表","查看全部记录",13f){choose()},LinearLayout.LayoutParams(dp(46),dp(48)))
-        tools.addView(diaryTap("同步","下载卡片和历史，或上传标记",13f){
+        tools.addView(diaryTap("同步","下载卡片、纠正线索和历史，或上传标记",13f){
             if(horizonSyncing)toast(horizonMessage) else AlertDialog.Builder(this).setTitle("茧房同步")
-                .setItems(arrayOf("下载卡片与历史","上传标记历史")){_,i->syncHorizon(i==1)}
+                .setItems(arrayOf("下载卡片、纠正线索与历史","上传标记历史")){_,i->syncHorizon(i==1)}
                 .setNegativeButton("关闭",null).show()
         },LinearLayout.LayoutParams(dp(46),dp(48)))
         tools.addView(diaryTap("＋","新增本机记录",17f){
@@ -673,6 +679,7 @@ class MainActivity : Activity() {
                 .setNegativeButton("取消",null).show()
         },LinearLayout.LayoutParams(dp(38),dp(48)))
         if(horizonMessage.isNotBlank())label(body,horizonMessage,12f)
+        corrections.attach(button(body, "认知差集与纠正线索") { corrections.open() })
         if(state.events.isNotEmpty()) button(body, "标记历史 · " + state.events.size) {
             val names = ordered.associate { it.id to it.title }
             val date = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
@@ -683,7 +690,7 @@ class MainActivity : Activity() {
                 }.toTypedArray(), null).setPositiveButton("关闭", null).show()
         }
         if (ordered.isEmpty()) {
-            label(body, "暂无本机记录或已同步卡片。", 16f)
+            label(body, "星图暂无笔记或事实卡。", 16f)
             return
         }
         val nodes=ordered.mapIndexed{i,n->
