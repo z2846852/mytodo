@@ -36,21 +36,44 @@ internal class AlbumFolderRules(context: Context) {
     }
 }
 
-internal data class AlbumFolderSize(val key: String, val videos: Int, val bytes: Long, val unknown: Int)
+/** Use the existing preference namespace: legacy explicit Always choices survive upgrades and
+ * user-initiated imports. Old Ask/Block entries and newly discovered folders remain unchecked. */
+internal class AlbumVideoFolders(context: Context) {
+    private val rules = AlbumFolderRules(context)
+    private val settings = context.getSharedPreferences("local_album_backup_folder_rules", Context.MODE_PRIVATE)
+    fun read(): Set<String> = rules.read().filterValues { it == AlbumFolderRule.Always }.keys.toSet()
+    fun save(selected: Set<String>): Boolean {
+        val old = read()
+        val edit = settings.edit()
+        for (key in old - selected) edit.putString(key, AlbumFolderRule.Block.name)
+        for (key in selected - old) edit.putString(key, AlbumFolderRule.Always.name)
+        return edit.commit()
+    }
+}
+
+internal data class AlbumFolderSize(val key: String, val videos: Int, val bytes: Long, val unknown: Int, val previewUri: String? = null)
 
 internal object AlbumVideoSelection {
     fun includes(image: Boolean, folder: String?, selected: Set<String>): Boolean =
         image || (folder != null && folder in selected)
     fun checkpointFolder(image: Boolean, folder: String?): String? = if (image) null else folder
-}
-internal data class AlbumFolderInventory(val scope: Int, val folders: List<AlbumFolderSize>, val unknown: Int) {
-    fun selected(rules: Map<String, AlbumFolderRule>, allowThisTime: Set<String>): Set<String> =
-        folders.mapNotNullTo(linkedSetOf()) { dir ->
-            val included = when (rules[dir.key] ?: AlbumFolderRule.Ask) {
-                AlbumFolderRule.Always -> true
-                AlbumFolderRule.Block -> false
-                AlbumFolderRule.Ask -> dir.key in allowThisTime
-            }
-            dir.key.takeIf { included }
+    fun reconcile(previous: String, key: String?, selected: Set<String>, supported: Boolean): String =
+        when {
+            previous != "pending" && previous != "video_held" -> previous
+            !includes(false, key, selected) -> "video_held"
+            !supported -> "failed"
+            else -> "pending"
         }
+    fun saveVisible(previous: Set<String>, visible: Set<String>, checked: Set<String>) =
+        (previous - visible) + (checked intersect visible)
+}
+internal data class AlbumFolderInventory(val scope: Int, val folders: List<AlbumFolderSize>, val unknown: Int)
+
+internal object AlbumFolderBrowser {
+    fun visible(folders: List<AlbumFolderSize>, term: String, selected: Set<String>, largest: Boolean): List<AlbumFolderSize> {
+        val byName = compareBy<AlbumFolderSize> { AlbumFolderKey.label(it.key).lowercase(java.util.Locale.ROOT) }.thenBy { it.key }
+        val order = if (largest) compareByDescending<AlbumFolderSize> { it.bytes }.then(byName)
+            else compareByDescending<AlbumFolderSize> { it.key in selected }.then(byName)
+        return folders.filter { AlbumFolderKey.label(it.key).contains(term.trim(), ignoreCase = true) }.sortedWith(order)
+    }
 }

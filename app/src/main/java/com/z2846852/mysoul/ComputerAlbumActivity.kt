@@ -83,6 +83,7 @@ class ComputerAlbumActivity : Activity() {
     private var manual: AlbumAddress? = null
     private var report: AlertDialog? = null
     private var indexPoll: Runnable? = null
+    private lateinit var pairingHelp: LinearLayout
     private lateinit var shell: LinearLayout
     private lateinit var gallery: LinearLayout
     private var review: AlbumReviewPanel? = null
@@ -181,6 +182,12 @@ class ComputerAlbumActivity : Activity() {
         action = chip("") {}
         info.addView(action, LinearLayout.LayoutParams(-2, dp(46)).apply { marginStart = dp(6) })
         fixedTools.addView(info)
+        val ui = AlbumDeskStyle(this)
+        pairingHelp = ui.card(root, "首次连接")
+        pairingHelp.addView(ui.text("让电脑成为备份接收端", 20f, SoulColors.text, true))
+        pairingHelp.addView(ui.text("1. 电脑打开 Windows 相册接收端，与手机连同一 Wi-Fi。\n2. 在手机扫码或搜索电脑，在电脑核对并允许配对。\n3. 返回备份，选择视频文件夹后开始。", 14f, SoulColors.muted))
+        ui.add(pairingHelp, ui.button("连接不上？查看诊断") { startSearch(lastAddress(), diagnose = true) })
+        pairingHelp.visibility = View.GONE
         grid = AlbumPhotoGrid(this).apply {
             hint = { photos.getOrNull(it)?.date?.ifEmpty { null } ?: "电脑相册" }
             nearEnd = ::offerNext
@@ -500,6 +507,7 @@ class ComputerAlbumActivity : Activity() {
         }
         actions += "手动输入地址" to {
             connectTools.visibility = View.VISIBLE
+            pairingHelp.visibility = View.GONE
             hostInput.requestFocus()
             hostInput.selectAll()
         }
@@ -530,6 +538,8 @@ class ComputerAlbumActivity : Activity() {
             }.show()
     }
     private fun status(message: String, button: String? = null, tap: () -> Unit = {}) {
+        if (::pairingHelp.isInitialized) pairingHelp.visibility =
+            if (!busy && client == null && savedPair() == null && connectTools.visibility != View.VISIBLE) View.VISIBLE else View.GONE
         spinner.visibility = if (busy) View.VISIBLE else View.GONE
         state.text = message
         action.visibility = if (button == null) View.GONE else View.VISIBLE

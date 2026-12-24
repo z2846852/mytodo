@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- This runner and all fixtures live only in the separate Android test APK. -->
+    <instrumentation android:name="com.z2846852.mysoul.ReadingJourneyInstrumentation"
+        android:targetPackage="com.z2846852.mytodo.qa"
+        android:label="Offline synthetic TXT reader test"/>
+</manifest>

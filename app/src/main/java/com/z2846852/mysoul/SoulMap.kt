@@ -13,17 +13,17 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 object SoulColors {
-    val bg=Color.rgb(13,19,32)
-    val panel=Color.rgb(25,35,54)
-    val selected=Color.rgb(43,42,73)
-    val line=Color.rgb(49,65,89)
-    val text=Color.rgb(239,243,252)
-    val muted=Color.rgb(174,188,209)
-    val blue=Color.rgb(125,174,255)
-    val purple=Color.rgb(191,163,255)
-    val green=Color.rgb(105,217,181)
-    val amber=Color.rgb(243,195,113)
-    val red=Color.rgb(255,132,142)
+    val bg=Color.rgb(13,24,26)
+    val panel=Color.rgb(23,39,40)
+    val selected=Color.rgb(31,66,59)
+    val line=Color.rgb(57,80,79)
+    val text=Color.rgb(238,247,241)
+    val muted=Color.rgb(176,198,192)
+    val blue=Color.rgb(143,206,237)
+    val purple=Color.rgb(200,181,247)
+    val green=Color.rgb(124,232,192)
+    val amber=Color.rgb(255,205,132)
+    val red=Color.rgb(255,153,151)
 }
 data class SoulNode(val title:String,val subtitle:String,val detail:String,val accent:Int,val target:Int)
 

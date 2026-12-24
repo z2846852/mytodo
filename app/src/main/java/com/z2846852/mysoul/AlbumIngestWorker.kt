@@ -616,6 +616,10 @@ internal class IngestRunner(private val c: Context, val id: String, val lane: Al
                     notice(true)
                 }
                 check()
+                if (!trial) {
+                    db { store.applyVideoSelection(id, AlbumVideoFolders(c).read(), media::currentVideoFolder, ::check) }
+                    notice(true)
+                }
                 val (api, limits) = connection.getOrThrow()
                 status("connecting")
                 api.batch(id)

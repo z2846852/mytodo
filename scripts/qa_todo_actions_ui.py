@@ -1,146 +1,135 @@
 #!/usr/bin/env python3
-"""Drive the actual QA-only Android app in an isolated emulator (synthetic data)."""
+"""Real user-facing smoke on an isolated emulator; no real accounts, records or signers."""
+import hashlib
 import json
-import re
-import subprocess
-import sys
 import sqlite3
+import subprocess
 import tempfile
 import time
+import uuid
 from pathlib import Path
 from xml.etree import ElementTree as ET
+from qa_todo_ui import (adb, back, dump, enter, fail_artifact, find, launch, OUT, PKG,
+                        screenshot, seek, SERIAL, stop, tap, verify_device)
 
-PKG="com.z2846852.mytodo.qa"
-PREFS="shared_prefs/soul.xml"
-COMPONENT=PKG+"/com.z2846852.mysoul.MainActivity"
-SERIAL="emulator-5554"
-out=Path(sys.argv[1])
-out.mkdir(parents=True,exist_ok=True)
+PREFS = "shared_prefs/soul.xml"
 
-def adb(*args, **kw):
-    return subprocess.run(["adb","-s",SERIAL,*args],check=True,capture_output=True,timeout=25,**kw).stdout
-
-def dump():
-    adb("shell","uiautomator","dump","/sdcard/mytodo-smoke.xml")
-    text=adb("exec-out","cat","/sdcard/mytodo-smoke.xml")
-    return list(ET.fromstring(text).iter("node"))
-
-def seek(value, attr="text", prefix=False):
-    for _ in range(8):
-        for n in dump():
-            found=n.get(attr,"")
-            if (prefix and found.startswith(value)) or found==value:
-                return n
-        time.sleep(.5)
-    raise AssertionError("Missing UI control "+value)
-
-def tap(value, attr="text", prefix=False):
-    node=seek(value,attr,prefix)
-    x1,y1,x2,y2=[int(x) for x in re.findall(r"\d+",node.get("bounds",""))]
-    adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2))
-    time.sleep(.35)
-
-def launch():
-    adb("shell","am","start","-W","-n",COMPONENT)
-
-def screenshot(name):
-    try:
-        (out/(name+".png")).write_bytes(adb("exec-out","screencap","-p"))
-    except Exception:
-        pass
 
 def state():
-    # Only the QA app on the pinned synthetic emulator. Include WAL when the OS uses it.
+    # App remains idle while these three reads are taken. Support WAL and rollback journal.
     with tempfile.TemporaryDirectory() as folder:
-        path=Path(folder)/"todo.db"
-        path.write_bytes(adb("exec-out","run-as",PKG,"cat","databases/todo-actions.db"))
-        wal="databases/todo-actions.db-wal"
-        if subprocess.run(["adb","-s",SERIAL,"shell","run-as",PKG,"test","-s",wal],capture_output=True).returncode==0:
-            Path(str(path)+"-wal").write_bytes(adb("exec-out","run-as",PKG,"cat",wal))
-        db=sqlite3.connect(str(path))
+        path = Path(folder)/"todo.db"
+        for suffix in ("", "-wal", "-journal"):
+            name = "databases/todo-actions.db"+suffix
+            if suffix and subprocess.run(["adb","-s",SERIAL,"shell","run-as",PKG,"test","-s",name],
+                                         capture_output=True).returncode:
+                continue
+            Path(str(path)+suffix).write_bytes(adb("exec-out","run-as",PKG,"cat",name))
+        db = sqlite3.connect(str(path))
         try:
-            return {"tasks":[json.loads(row[0]) for row in db.execute("SELECT payload FROM tasks ORDER BY seq DESC")],
-                    "pending":[{"id":i,"task":json.loads(v)} for i,v in db.execute("SELECT eid,payload FROM events WHERE sent=0 ORDER BY seq")]}
+            return {"tasks":[json.loads(r[0]) for r in db.execute("SELECT payload FROM tasks ORDER BY seq DESC")],
+                    "pending":[{"id":i,"task":json.loads(t)} for i,t in db.execute(
+                        "SELECT eid,payload FROM events WHERE sent=0 ORDER BY seq")]}
         finally:
             db.close()
 
-def write_pref(file,key,value):
-    p=ET.Element("map")
-    row=ET.SubElement(p,"string",{"name":key});row.text=json.dumps(value)
-    adb("exec-in","run-as",PKG,"sh","-c","cat > "+file,input=ET.tostring(p,encoding="utf-8",xml_declaration=True))
 
-def legacy_fixture(count=1):
+def write_pref(file, key, value):
+    node = ET.Element("map")
+    ET.SubElement(node, "string", {"name":key}).text = json.dumps(value)
+    # Feed through adb push so a shell string can never eat the payload or misparse '>'.
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d)/"synthetic.xml"
+        p.write_bytes(ET.tostring(node, encoding="utf-8", xml_declaration=True))
+        adb("push", str(p), "/data/local/tmp/mytodo-synthetic-prefs.xml")
+        data = adb("exec-out","cat","/data/local/tmp/mytodo-synthetic-prefs.xml")
+        adb("shell","-T","run-as",PKG,"sh","-c", "'cat > "+file+"'", input=data)
+
+
+def fixture(count):
     adb("shell","pm","clear",PKG)
     adb("shell","run-as",PKG,"mkdir","-p","shared_prefs")
-    old=[{"id":f"30000000-0000-4000-8000-{i:012d}","title":"legacy done fixture "+str(i),"done":True} for i in range(1,count+1)]
-    if count==1: old.append({"id":"60000000-0000-4000-8000-000000000001","title":"legacy open fixture","done":False})
-    write_pref(PREFS,"todo_local_tasks_v1",{"schema":1,"tasks":old})
-    write_pref("shared_prefs/horizon_notes.xml","notes",[{"id":"synthetic-card","title":"card fixture","kind":"TRIAL","detail":"sample"}])
+    items = [{"id":f"30000000-0000-4000-8000-{i:012d}","title":"legacy done fixture "+str(i),
+              "done":True} for i in range(1,count+1)]
+    if count == 1:
+        items.append({"id":"60000000-0000-4000-8000-000000000001","title":"legacy open fixture","done":False})
+    write_pref(PREFS,"todo_local_tasks_v1",{"schema":1,"tasks":items})
+    write_pref("shared_prefs/horizon_notes.xml","notes",
+               [{"id":"synthetic-card","title":"card fixture","kind":"TRIAL","detail":"sample"}])
     launch()
 
-try:
-    assert adb("shell","getprop","ro.kernel.qemu").strip()==b"1","Device is not an emulator"
+
+def capture(title):
+    tap("快速添加待办标题","content-desc",scroll=True)
+    adb("shell","input","text",title.replace(" ","%s"))
+    # The IME action itself should add the task; this path uses the visible Add control instead.
+    tap("添加待办","content-desc",scroll=True)
+    seek("回填待办结果："+title, "content-desc",scroll=True)
+
+
+def result(title, status, note=None):
+    tap("回填待办结果："+title,"content-desc",scroll=True)
+    tap(status,scroll=True)
+    if note:
+        tap("备注（选填）",scroll=True)
+        adb("shell","input","text",note.replace(" ","%s"))
+        back()
+    tap("保存",scroll=True)
+
+
+def actions():
     launch()
     seek("快速添加待办标题","content-desc")
-    tap("茧房")
-    seek("星图暂无笔记或事实卡。")
-    assert not any("认知差集与纠正线索" in n.get("text","") for n in dump())
-    assert not any("100 条事实" in n.get("text","") or "下拉" in n.get("text","") for n in dump())
-    screenshot("cocoon-empty")
-    tap("首页")
-    tap("快速添加待办标题","content-desc")
-    adb("shell","input","text","fixture%sfreezer")
-    tap("添加待办","content-desc")
-    seek("fixture freezer")
+    screenshot("01-home-empty")
+    enter("cocoon"); seek("记第一条线索",scroll=True)
+    assert not any("认知差集与纠正线索" in n.get("text","") or
+                   "100 条事实" in n.get("text","") for n in dump())
+    screenshot("02-cocoon-empty")
+    enter("home"); capture("fixture freezer")
     assert not state()["pending"]
-    tap("回填待办结果：fixture freezer","content-desc")
-    tap("未完成（不做了）")
-    tap("备注（选填）")
-    adb("shell","input","text","not%senough%sroom")
-    adb("shell","input","keyevent","4")
-    tap("保存")
-    seek("现在没有待办。")
-    assert not any(n.get("text")=="fixture freezer" for n in dump())
-    snapshot=state()
-    row=snapshot["tasks"][0]
-    assert row["status"]=="CLOSED" and row["note"]=="not enough room"
-    assert snapshot["pending"][0]["task"]==row
-    tap("行动历史 · 1")
-    seek("fixture freezer",prefix=True)
-    screenshot("archived-result")
-    legacy_fixture()
-    seek("legacy open fixture")
-    tap("行动历史 · 1")
-    item=seek("legacy done fixture",prefix=True)
-    assert "没有记录时间" in item.get("text","")
-    screenshot("legacy-history")
-    legacy_fixture(1500)
-    seek("现在没有待办。")
-    tap("快速添加待办标题","content-desc")
-    adb("shell","input","text","after%scap")
-    tap("添加待办","content-desc")
-    tap("回填待办结果：after cap","content-desc")
-    tap("已完成");tap("保存")
-    snapshot=state()
+    result("fixture freezer","未完成（不做了）","not enough room")
+    snapshot = state()
+    row = snapshot["tasks"][0]
+    assert row["status"]=="CLOSED" and row["note"]=="not enough room" and snapshot["pending"][0]["task"]==row
+    assert find(dump(),"回填待办结果：fixture freezer", "content-desc") is None
+    tap("行动历史 · 1",scroll=True); seek("fixture freezer",prefix=True,scroll=True)
+    screenshot("03-history-result")
+
+    fixture(1); seek("回填待办结果：legacy open fixture","content-desc",scroll=True)
+    tap("行动历史 · 1",scroll=True); seek("legacy done fixture",prefix=True,scroll=True)
+    seek("没有记录时间",contains=True,scroll=True)
+    fixture(1500); capture("after cap"); result("after cap","已完成")
+    snapshot = state()
     assert len(snapshot["tasks"])==1501 and len(snapshot["pending"])==1501
     assert snapshot["pending"][-1]["task"]["title"]=="after cap"
-    adb("shell","am","force-stop",PKG);launch()
-    seek("现在没有待办。")
+    stop(); launch(); seek("快速添加待办标题","content-desc")
     assert len(state()["pending"])==1501
-    tap("茧房");tap("查看全部记录","content-desc")
-    tap("还没做过 · card fixture");tap("把这条线索变成行动");tap("加入待办")
-    tap("打开这条线索的行动");tap("已完成");tap("保存")
-    tap("打开这条线索的行动");seek("回填结果");tap("取消")
-    snapshot=state()
-    cards=[t for t in snapshot["tasks"] if t.get("cocoonSource")=="synthetic-card"]
-    assert len(cards)==1 and cards[0]["status"]=="DONE"
+    enter("cocoon"); tap("card fixture",contains=True,scroll=True)
+    tap("把这条线索变成行动",scroll=True); tap("加入待办")
+    tap("打开这条线索的行动",scroll=True); tap("已完成"); tap("保存")
+    tap("打开这条线索的行动",scroll=True); seek("回填结果"); tap("取消")
+    snapshot = state()
+    rows = [r for r in snapshot["tasks"] if r.get("cocoonSource")=="synthetic-card"]
+    assert len(rows)==1 and rows[0]["status"]=="DONE"
+    digest = hashlib.md5(b"mytodo:cocoon:v1:synthetic-card").digest()
+    assert rows[0]["id"]==str(uuid.UUID(bytes=digest,version=3))
     assert len(snapshot["pending"])==1502
-    print("Native proof: 1,500 old completions + pending results retained; capture and completion #1,501 offline; process restart; opening a Cocoon action twice keeps one task and its result.")
-    print("Native proof: demo-free Cocoon, one-line capture, explicit not-done with note, offline event, V1 completion retained without fictitious time")
-except Exception:
-    screenshot("failure")
+
+    # Shell is not a trusted Think caller. A simple intent must never bypass confirmation,
+    # disclose the matching action, or alter the task/outbox. This is a negative test only.
+    adb("shell","am","start","-W","-n",PKG+"/com.z2846852.mysoul.LinkedActionActivity",
+        "-a","com.z2846852.mytodo.CREATE_LINKED_ACTION","--es","source_kind","node",
+        "--es","source_id","untrusted-fixture","--es","action_title","untrusted-fixture")
+    time.sleep(.5)
+    assert state()==snapshot and find(dump(),["新建 My Todo 行动","untrusted-fixture"]) is None
+    print("PASS: offline capture, closed-with-note, history, no fictitious time, 1501 durable "
+          "results, one exact Cocoon ID on reopen, unauthorized Think caller rejected")
+
+
+if __name__=="__main__":
+    verify_device()
     try:
-        (out/"failure.xml").write_bytes(adb("exec-out","cat","/sdcard/mytodo-smoke.xml"))
+        actions()
     except Exception:
-        pass
-    raise
+        fail_artifact("actions-failure")
+        raise

@@ -35,6 +35,11 @@ internal class TxtShelfPage(
     private var shelf: TxtShelf? = null
     private var book: TxtBook? = null
     private var reading = false
+    private val marks = ReadingMarks(activity.getSharedPreferences("txt_reading_positions_v1", Activity.MODE_PRIVATE))
+    private var filter = ReadingDesk.Filter.ALL
+    private var query = ""
+    private var flushPosition: (() -> Unit)? = null
+    private var booksVisible = 0
     private var shelfY = 0
     private enum class Tab(val label: String) { SUMMARY("简介"), OUTLINE("大纲") }
     private enum class Loading(val label: String) { SHELF("书架"), CHAPTER("章节"), OUTLINE("大纲") }
@@ -72,6 +77,8 @@ internal class TxtShelfPage(
         }
 
     fun close() {
+        flushPosition?.invoke()
+        flushPosition = null
         version++
         request?.cancel(true)
         request = null
@@ -165,8 +172,10 @@ internal class TxtShelfPage(
         book = null
         page("TXT 书架")
         if (source == null) {
-            note("请在设置里填写可读取 My Diary 的 GitHub PAT。")
-            list.addView(action("设置", block = settings))
+            list.addView(text("私人阅读  /  TXT",12,colors.green,true))
+            list.addView(text("我的阅读角",29,colors.text,true))
+            note("连接 My Diary 后，这里只显示你自己的书。试读简介、单独看大纲，或直接接着上次停下的那一段读。")
+            list.addView(action("连接私人书架", block = settings))
             return
         }
         source.peekCachedShelf()?.let {
@@ -211,54 +220,131 @@ internal class TxtShelfPage(
         }
     }
 
+    private fun background(fill:Int, border:Int=fill, radius:Int=14) = GradientDrawable().apply {
+        setColor(fill); cornerRadius=dp(radius).toFloat(); setStroke(dp(1),border)
+    }
+    private fun padded(box:LinearLayout, amount:Int) {
+        val m=dp(amount); box.setPadding(m,m,m,m)
+    }
     private fun library() {
         val books = shelf?.books ?: return
         book = null
         page("TXT 书架", end = action("刷新", "刷新书架", block = ::refresh), pullToRefresh = ::refresh)
-        if (books.isEmpty()) {
-            note("书架还是空的。")
-            return
+        list.isFocusableInTouchMode = true
+        list.setPadding(dp(4), dp(8), dp(4), dp(22))
+        val history = books.mapNotNull { b -> marks.load(b.id)?.let { b.id to it } }.toMap()
+        val recent = ReadingDesk.latest(books, history)
+        val hero = column().apply {
+            background = background(colors.panel,colors.line)
+            padded(this,16)
+            addView(text(if (recent == null) "私人阅读  /  TXT" else "上次读到",12,colors.green,true))
+            addView(text(recent?.title ?: "我的阅读角",24,colors.text,true).apply { setPadding(0,dp(6),0,dp(6)) })
+            if (recent != null) {
+                val i = ReadingDesk.index(recent,history[recent.id])
+                addView(text("第 ${i+1} 章 · ${recent.chapters[i].title}",15,colors.muted))
+                addView(action("继续阅读  ›", "继续阅读 ${recent.title}", colors.green) {
+                    shelfY = scroll.scrollY; detailY.fill(0); tab=Tab.SUMMARY; book=recent; read(recent.chapters[i])
+                })
+            } else addView(text(if(books.isEmpty()) "书架已连接，还没有收录书籍。请在 My Diary 的 txt/index.json 添加后刷新。"
+                    else "共 ${books.size} 本 · 读过的书会在这里记住位置。",14,colors.muted))
         }
-        list.addView(text("共 ${books.size} 本",13,colors.muted), size().apply { bottomMargin = dp(12) })
-        val config = activity.resources.configuration
-        val columns = when {
-            config.fontScale > 1.25f || config.screenWidthDp < 320 -> 1
-            config.screenWidthDp >= 600 -> 3
-            else -> 2
+        list.addView(hero, size().apply { bottomMargin = dp(10) })
+        if (books.isEmpty()) return
+        val search = android.widget.EditText(activity).apply {
+            isSingleLine=true; hint="搜书名或简介"; contentDescription=hint
+            setTextColor(colors.text); setHintTextColor(colors.muted)
+            background=background(colors.panel,colors.line,12); minimumHeight=dp(48)
+            setPadding(dp(14),0,dp(14),0); textSize=15f; setText(query)
+            imeOptions=android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
         }
-        books.chunked(columns).forEachIndexed { line, group ->
-            val strip = row()
-            repeat(columns) { col ->
-                val item = group.getOrNull(col)
-                val tile = if (item == null) View(activity) else cover(item, line * columns + col)
-                strip.addView(tile, size(0,-1,1f).apply { if (col > 0) marginStart = dp(10) })
+        list.addView(search)
+        val chips = row()
+        val results = column()
+        val count = text("",12,colors.muted,true).apply { setPadding(0,dp(8),0,dp(8)) }
+        list.addView(chips); list.addView(count); list.addView(results)
+        fun render() {
+            results.removeAllViews(); chips.removeAllViews()
+            ReadingDesk.Filter.entries.forEach { f ->
+                val selected=f==filter
+                chips.addView(action(f.label, "${f.label}书籍", if(selected) colors.green else colors.muted) {
+                    filter=f; booksVisible=0; render()
+                }.apply {
+                    isSelected=selected; background=background(if(selected) colors.selected else colors.bg, if(selected) colors.green else colors.bg,11)
+                    setPadding(dp(2),0,dp(2),0)
+                },size(0,-2,1f).apply { topMargin=dp(8); marginEnd=dp(3) })
             }
-            list.addView(strip, size().apply { bottomMargin = dp(12) })
+            val filtered = ReadingDesk.select(books,history,filter,query)
+            count.text="${filter.label} · ${filtered.size} 本"
+            if(filtered.isEmpty()) {
+                note(if(query.isNotBlank()) "没有找到匹配的书。试试书名或简介里的另一个词。" else
+                    when(filter) {
+                        ReadingDesk.Filter.ACTIVE -> "还没有在读的书。打开任意一章，阅读位置会自动保留在本机。"
+                        ReadingDesk.Filter.FINISHED -> "还没有标为读完的书。最后一章末尾可以标记读完。"
+                        else -> "这里暂时没有书。"
+                    },results)
+                results.addView(action("查看全部书籍") { filter=ReadingDesk.Filter.ALL; query=""; search.setText(""); render() })
+                return
+            }
+            val config=activity.resources.configuration
+            val columns=when {
+                config.fontScale>1.25f || config.screenWidthDp<350 -> 1
+                config.screenWidthDp>=650 -> 3
+                else -> 2
+            }
+            var limit=0
+            fun more(count:Int = columns*12) {
+                val batch=filtered.drop(limit).take(count)
+                limit+=batch.size
+                booksVisible=limit
+                batch.chunked(columns).forEach { group ->
+                    val strip=row()
+                    repeat(columns) { i ->
+                        val item=group.getOrNull(i)
+                        val tile=if(item==null) View(activity) else cover(item, history[item.id])
+                        strip.addView(tile,size(0,-1,1f).apply { if(i>0) marginStart=dp(8) })
+                    }
+                    results.addView(strip,size().apply { bottomMargin=dp(8) })
+                }
+                if(limit<filtered.size) {
+                    lateinit var next:View
+                    next=action("显示更多 · 还有 ${filtered.size-limit} 本") { results.removeView(next); more() }
+                    results.addView(next)
+                }
+            }
+            more(booksVisible.coerceAtLeast(columns*12))
         }
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start:Int,count:Int,after:Int) {}
+            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int) { query=s?.toString().orEmpty(); booksVisible=0; render() }
+            override fun afterTextChanged(s:android.text.Editable?) {}
+        })
+        render()
         restore(shelfY)
     }
 
-    private fun cover(item: TxtBook, index: Int): View {
-        val accent = accents[index % accents.size]
+    private fun cover(item: TxtBook, mark: ReadingDesk.Mark?): View {
+        val accent = accents[Math.floorMod(item.id.hashCode(), accents.size)]
+        val state = ReadingDesk.state(item,mark)
         val card = column().apply {
-            background = GradientDrawable().apply { setColor(SoulColors.panel); cornerRadius = dp(12).toFloat() }
-            setPadding(dp(14),dp(12),dp(12),dp(12))
-            tap(item.title) {
-                shelfY = scroll.scrollY
-                tab = Tab.SUMMARY
-                detailY.fill(0)
-                detail(item)
+            background=background(colors.panel,colors.line)
+            padded(this,14)
+            tap("${item.title}，${state.label}，查看简介和目录") {
+                shelfY=scroll.scrollY; tab=Tab.SUMMARY; detailY.fill(0); detail(item)
             }
         }
-        val mark = row()
-        mark.addView(text((index+1).toString().padStart(2,'0'),13,accent,true),size(0,-2,1f))
-        mark.addView(View(activity).apply { setBackgroundColor(accent) },size(dp(16),dp(3)))
-        card.addView(mark)
+        val marker = row()
+        marker.addView(View(activity).apply { background=background(accent) },size(dp(22),dp(4)))
+        marker.addView(text(state.label,12,accent,true).apply { gravity=Gravity.END },size(0,-2,1f))
+        card.addView(marker)
         card.addView(text(item.title,18,colors.text,true).apply {
-            minLines = 2
-            setPadding(0,dp(12),0,dp(12))
+            minLines=2; maxLines=3; ellipsize=android.text.TextUtils.TruncateAt.END
+            setPadding(0,dp(12),0,dp(4))
+        })
+        card.addView(text(item.summary,13,colors.muted).apply {
+            maxLines=2; ellipsize=android.text.TextUtils.TruncateAt.END
         },size(-1,-2,1f))
-        card.addView(text("${item.chapters.size} 章",13,colors.muted))
+        val progress=if(state==ReadingDesk.Filter.ACTIVE) "读到第 ${ReadingDesk.index(item,mark)+1} 章" else "${item.chapters.size} 章"
+        card.addView(text(progress,12,accent).apply { setPadding(0,dp(12),0,0) })
         return card
     }
 
@@ -292,7 +378,10 @@ internal class TxtShelfPage(
         controls.addView(tabs)
         val first = item.chapters.firstOrNull()
         if (first != null) {
-            val readButton = action("阅读", color = colors.bg) { startReading(first) }.apply {
+            val mark = marks.load(item.id)
+            val idx = ReadingDesk.index(item,mark)
+            val cursor = item.chapters.getOrNull(idx) ?: first
+            val readButton = action(if(idx < 0) "开始阅读" else "继续阅读 · 第 ${idx+1} 章", color = colors.bg) { startReading(cursor) }.apply {
                 background = GradientDrawable().apply { setColor(SoulColors.blue); cornerRadius = dp(10).toFloat() }
             }
             controls.addView(readButton,size().apply { topMargin = dp(10) })
@@ -357,7 +446,8 @@ internal class TxtShelfPage(
     private fun read(chapter: TxtChapter) {
         val snapshot = shelf ?: return
         val remote = source ?: return
-        val title = book?.title ?: return
+        val current = book ?: return
+        val title = current.title
         page(title,"返回书籍详情",reader = true)
         fun render(raw: String) {
             lastChapter = chapter to raw
@@ -383,7 +473,54 @@ internal class TxtShelfPage(
             page(title,"返回书籍详情",action("Aa","阅读与字体设置") { appearance.settings(activity) { style() } },reader = true)
             list.addView(heading,size().apply { bottomMargin = dp(16) })
             list.addView(content)
+            val i=current.chapters.indexOf(chapter)
+            val prev = current.chapters.getOrNull(i-1)
+            val next = current.chapters.getOrNull(i+1)
+            val progress = marks.load(current.id)
+            val same = progress?.path==chapter.path
+            val startFraction=if(same) progress?.fraction ?: 0 else 0
+            var done = progress?.finishedAt?.takeIf { it == current.chapters.size } ?: 0
+            val footer=row()
+            prev?.let { footer.addView(action("上一章") { read(it) },size(0,-2,1f)) }
+            if(next!=null) footer.addView(action("下一章") { read(next) },size(0,-2,1f))
+            else footer.addView(action(if(done>0) "已读完 · 回书架" else "标记读完") {
+                done=current.chapters.size; marks.write(current.id,ReadingDesk.Mark(chapter.path,1000,System.currentTimeMillis(),done))
+                flushPosition=null; library()
+            },size(0,-2,1f))
+            list.addView(footer,size().apply { topMargin=dp(20) })
             style()
+            val scroller=scroll
+            val stamp=version
+            var ready=false
+            var savedFraction=startFraction
+            fun persist(fraction:Int) {
+                marks.write(current.id,ReadingDesk.Mark(chapter.path,fraction,System.currentTimeMillis(),done))
+                savedFraction=fraction
+            }
+            fun stash() {
+                if(!ready) return
+                val span=(scroller.getChildAt(0).height-scroller.height).coerceAtLeast(0)
+                val fraction=if(span<=0) 0 else ((scroller.scrollY.toLong()*1000)/span).toInt().coerceIn(0,1000)
+                if(fraction!=savedFraction) persist(fraction)
+            }
+            persist(startFraction)
+            val save=Runnable { if(version==stamp) stash() }
+            flushPosition={ scroller.removeCallbacks(save); stash() }
+            scroller.addOnLayoutChangeListener(object: View.OnLayoutChangeListener {
+                override fun onLayoutChange(v:View,l:Int,t:Int,r:Int,b:Int,ol:Int,ot:Int,orr:Int,ob:Int) {
+                    if(b<=t || version!=stamp) return
+                    scroller.removeOnLayoutChangeListener(this)
+                    scroller.post {
+                        if(version!=stamp) return@post
+                        val span=(scroller.getChildAt(0).height-scroller.height).coerceAtLeast(0)
+                        scroller.scrollTo(0,(span.toLong()*startFraction/1000).toInt())
+                        ready=true
+                    }
+                }
+            })
+            scroller.setOnScrollChangeListener { _:View, _:Int, _:Int, _:Int, _:Int ->
+                if(ready) { scroller.removeCallbacks(save); scroller.postDelayed(save,200L) }
+            }
         }
         val cached = lastChapter
         if (cached != null && cached.first == chapter) render(cached.second)
