@@ -765,9 +765,10 @@ class MainActivity : Activity() {
         if(resultCode!=RESULT_OK)return
         val uri=data?.data ?: return
         if(uri.scheme!="content")return
-        val raw=migrationEnvelope ?: return
+        val readyEnvelope=migrationEnvelope
         executor.execute {
             val r=runCatching {
+                val raw=readyEnvelope ?: CocoonIntake.captureTodo(applicationContext).raw
                 CocoonIntake.parse(raw)
                 requireNotNull(contentResolver.openOutputStream(uri,"wt")).use{it.write(raw.toByteArray(Charsets.UTF_8))}
             }

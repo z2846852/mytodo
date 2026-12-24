@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Official signed apps only; public synthetic sample on a new offline CI AVD.
+No test APK, account, provider impersonation, private file read/write, or adb run-as.
+"""
+import subprocess
+import time
+from qa_todo_ui import adb, back, dump, fail_artifact, find, screenshot, seek, SERIAL, tap, tap_node
+
+TODO="com.z2846852.mytodo"
+THINK="com.z2846852.mysoul"
+ACT="/com.z2846852.mysoul.MainActivity"
+TITLE="06 native pair"
+BODY="07 source evidence"
+
+
+def foreground(pkg):
+    adb("shell","am","start","-W","-n",pkg+ACT)
+    # Both apps are tested without granting any incidental runtime permission.
+    if (p:=find(dump(),["Don’t allow","Don’t Allow","Deny","不允许"])) is not None: tap_node(p)
+
+
+def choose_result():
+    # Never tap the search input itself or the keyboard suggestion.
+    for _ in range(12):
+        nodes=dump()
+        choices=[n for n in nodes if not (n.get("class") or "").endswith("EditText")
+                 and n.get("package")==THINK and
+                 any(TITLE in (n.get(k) or "") for k in ("text","content-desc"))]
+        if choices:
+            tap_node(choices[-1]);return
+        time.sleep(.3)
+    raise AssertionError("The actual imported knowledge title was not a selectable graph search result")
+
+
+def run():
+    assert adb("emu","avd","name").decode().splitlines()[0].strip()=="todo-release-pair", "Fresh release-pair AVD only"
+    assert adb("shell","getprop","ro.kernel.qemu").strip()==b"1"
+    packages=adb("shell","pm","list","packages").decode().splitlines()
+    assert not any("package:"+p in packages for p in (TODO,THINK)), "Refusing to touch an existing app install"
+    assert adb("shell","settings","get","global","airplane_mode_on").strip()==b"1"
+    adb("install","pair-apk/previous/MyTodo-release.apk")
+    foreground(TODO)
+    tap("茧房","content-desc");tap("新增本机记录","content-desc")
+    tap("还没做过",prefix=True); tap("标题");adb("shell","input","text",TITLE.replace(" ","%s"))
+    tap("最小的一步",prefix=True,scroll=True);adb("shell","input","text",BODY.replace(" ","%s"))
+    back();tap("保存")
+    tap("查看全部记录","content-desc");tap(TITLE,contains=True)
+    seek(BODY,contains=True,scroll=True)
+    tap("把这条线索变成行动",scroll=True);tap("加入待办")
+    seek("打开这条线索的行动",scroll=True);screenshot("01-created-in-old-signed-todo")
+    # Android itself refuses the upgrade if production signatures don't match.
+    adb("install","-r","pair-apk/todo/MyTodo-release.apk");foreground(TODO)
+    assert find(dump(),["茧房","探索手记"]) is None
+    tap("设置","content-desc");tap("茧房资料迁移",scroll=True)
+    # Opening the status page is neither login nor a remote upload.
+    seek("笔记 1 条",contains=True,scroll=True)
+    screenshot("02-offline-transfer-staged")
+    denied=subprocess.run(["adb","-s",SERIAL,"shell","content","query","--uri",
+                           "content://"+TODO+".cocoon.intake/v1/snapshots"],capture_output=True,timeout=25)
+    output=(denied.stdout+denied.stderr).decode(errors="replace")
+    assert "SecurityException" in output or "Permission Denial" in output
+    assert TITLE not in output and BODY not in output
+    adb("install","pair-apk/think/MyThink-release.apk")
+    foreground(THINK);tap("认知",scroll=True);tap("3D 知识图谱",contains=True,scroll=True)
+    seek("已载入旧线索 1 条",contains=True,scroll=True)
+    screenshot("03-offline-receipt-in-real-think")
+    # Verify the actual title and source, not merely a total loaded count.
+    tap("搜索",scroll=True);tap(["标题、摘要、出处","查找知识与出处"],scroll=True)
+    adb("shell","input","text",TITLE.replace(" ","%s"))
+    choose_result();seek(BODY,contains=True,scroll=True)
+    screenshot("04-original-source-in-graph")
+    print("PASS: synthetic original entered in official old Todo, normal signed upgrade, shell denied, offline original found in official Think graph; no private files or GitHub credentials.")
+
+if __name__=="__main__":
+    try: run()
+    except Exception:
+        fail_artifact("pair-failure")
+        raise

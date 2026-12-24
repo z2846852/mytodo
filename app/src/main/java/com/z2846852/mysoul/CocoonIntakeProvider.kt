@@ -32,9 +32,9 @@ class CocoonIntakeProvider : ContentProvider() {
         // Trigger a local-only snapshot even if this app has not been opened since update.
         // Previously retained evidence stays accessible if one new source is unreadable.
         val attempt=runCatching{CocoonIntake.captureTodo(ctx)}
-        val held=CocoonIntake.held(ctx).filter{it.source==ActionBridge.TODO&&CocoonIntake.hasData(it)}
+        val held=CocoonIntake.held(ctx).filter{it.source==ActionBridge.TODO&&CocoonIntake.hasData(it)}.map{it.sha}.toList()
         if (held.isEmpty()) attempt.getOrThrow()
-        return MatrixCursor(arrayOf("sha256")).also { m -> held.forEach{m.addRow(arrayOf(it.sha))} }
+        return MatrixCursor(arrayOf("sha256")).also { m -> held.forEach{m.addRow(arrayOf(it))} }
     }
     override fun openFile(uri:Uri,mode:String):ParcelFileDescriptor {
         trusted();require(mode=="r")

@@ -18,6 +18,20 @@ class CocoonIntakeTest {
         assertEquals(listOf(event),HorizonHistory.decode(p.body.getJSONObject("reactions").toString()))
         assertEquals("same-task",p.body.getJSONArray("linked_actions").getJSONObject(0).getString("task_id"))
     }
+    @Test fun retainRawUnknownFieldsWithoutPromotingThem() {
+        val empty=HorizonHistory.encode(emptyList())
+        val exact="""[ { "title": "未確定", "future_field": "不可丢失" } ]"""
+        val original=JSONObject().put("notes",exact)
+        val p=CocoonIntake.parse(CocoonIntake.pack("com.z2846852.mytodo","[]",empty,empty,false,JSONArray(),JSONObject(),JSONArray(),original))
+        assertEquals(exact,p.body.getJSONObject("raw_source").getString("notes"))
+        assertEquals(0,p.body.getJSONArray("notes").length())
+    }
+    @Test fun linkedActionWithoutACardIsData() {
+        val empty=HorizonHistory.encode(emptyList())
+        val links=JSONArray().put(JSONObject().put("card_id","gone").put("task_id","unchanged"))
+        val p=CocoonIntake.parse(CocoonIntake.pack("com.z2846852.mytodo","[]",empty,empty,false,JSONArray(),JSONObject(),links))
+        assertTrue(CocoonIntake.hasData(p))
+    }
     @Test fun corruptedPayloadRejected() {
         val empty=HorizonHistory.encode(emptyList())
         val p=CocoonIntake.pack("com.z2846852.mythink","[]",empty,empty,false,JSONArray(),JSONObject())
