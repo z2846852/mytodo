@@ -11,7 +11,7 @@ internal enum class TodoStatus(val label: String) {
 
 internal data class TodoTask(
     val id: String, val title: String, val status: TodoStatus = TodoStatus.OPEN, val note: String = "",
-    val createdAt: Long? = null, val updatedAt: Long? = null, val resolvedAt: Long? = null
+    val createdAt: Long? = null, val updatedAt: Long? = null, val resolvedAt: Long? = null, val thinkSource: String? = null, val sourceKind:String = "correction"
 )
 
 internal data class TodoResult(val id: String, val task: TodoTask) {
@@ -26,6 +26,7 @@ internal data class TodoResult(val id: String, val task: TodoTask) {
         append(",\"title\":" + q(task.title) + ",\"note\":" + q(task.note))
         append(",\"created_at_ms\":" + (task.createdAt?.toString() ?: "null"))
         append(",\"changed_at_ms\":" + (task.updatedAt?.toString() ?: "null"))
+        task.thinkSource?.let { append(",\"think_source_kind\":" + q(task.sourceKind) + ",\"think_source_id\":" + q(it)) }
         append(",\"resolved_at_ms\":" + (task.resolvedAt?.toString() ?: "null") + "}")
     }
 }
@@ -39,7 +40,7 @@ internal object TodoTaskList {
     const val MAX_NOTE = 1_000
 
     private fun validTask(item: TodoTask): Boolean =
-        ArchivePath.validId(item.id) && item.title.isNotBlank() && item.title.length <= MAX_TITLE &&
+        ArchivePath.validId(item.id) && (item.thinkSource == null || (ActionBridge.valid(item.thinkSource) && ActionBridge.taskId(item.thinkSource,item.sourceKind) == item.id)) && item.title.isNotBlank() && item.title.length <= MAX_TITLE &&
             item.note.length <= MAX_NOTE && listOfNotNull(item.createdAt, item.updatedAt, item.resolvedAt).all { it > 0 } &&
             (item.status != TodoStatus.OPEN || item.resolvedAt == null) &&
             (item.createdAt == null || item.updatedAt == null || item.createdAt <= item.updatedAt) &&
@@ -82,12 +83,12 @@ internal object TodoTaskList {
     private fun task(row: JSONObject): TodoTask {
         fun date(key: String): Long? = if (row.isNull(key)) null else row.getLong(key)
         return TodoTask(row.getString("id"), row.getString("title"), TodoStatus.valueOf(row.getString("status")),
-            row.getString("note"), date("createdAt"), date("updatedAt"), date("resolvedAt"))
+            row.getString("note"), date("createdAt"), date("updatedAt"), date("resolvedAt"), if(row.isNull("thinkSource")) null else row.getString("thinkSource"),row.optString("sourceKind","correction"))
     }
 
     private fun json(t: TodoTask): JSONObject = JSONObject().put("id", t.id).put("title", t.title)
         .put("status", t.status.name).put("note", t.note).put("createdAt", t.createdAt ?: JSONObject.NULL)
-        .put("updatedAt", t.updatedAt ?: JSONObject.NULL).put("resolvedAt", t.resolvedAt ?: JSONObject.NULL)
+        .put("updatedAt", t.updatedAt ?: JSONObject.NULL).put("resolvedAt", t.resolvedAt ?: JSONObject.NULL).apply { t.thinkSource?.let { put("thinkSource",it);put("sourceKind",t.sourceKind) } }
 
     fun write(state: TodoState): String = JSONObject().put("schema", 2)
         .put("tasks", JSONArray(checked(state).tasks.map(::json)))
@@ -95,6 +96,12 @@ internal object TodoTaskList {
 
     fun capture(state: TodoState, title: String, now: Long, id: String = UUID.randomUUID().toString()): TodoState =
         checked(state.copy(tasks = listOf(TodoTask(id, title.trim(), createdAt = now, updatedAt = now)) + state.tasks))
+
+    fun captureLinked(state:TodoState,source:String,title:String,now:Long,kind:String="correction"):TodoState {
+        val id=ActionBridge.taskId(source,kind)
+        if(state.tasks.any{it.id==id})return state
+        return checked(state.copy(tasks=listOf(TodoTask(id,title.trim(),createdAt=now,updatedAt=now,thinkSource=source,sourceKind=kind))+state.tasks))
+    }
 
     fun update(state: TodoState, id: String, title: String, note: String, status: TodoStatus, now: Long,
                eventId: () -> String = { UUID.randomUUID().toString() }): TodoState {
@@ -135,6 +142,7 @@ internal class TodoTaskStore(private val prefs: SharedPreferences) {
         val after = f(before)
         if (after != before) check(prefs.edit().putString(KEY, TodoTaskList.write(after)).commit())
     }
+    fun captureLinked(source:String,title:String,kind:String) = edit { TodoTaskList.captureLinked(it,source,title,System.currentTimeMillis(),kind) }
     fun capture(title: String) = edit { TodoTaskList.capture(it, title, System.currentTimeMillis()) }
     fun update(id: String, title: String, note: String, status: TodoStatus) =
         edit { TodoTaskList.update(it, id, title, note, status, System.currentTimeMillis()) }

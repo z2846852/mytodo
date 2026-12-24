@@ -218,12 +218,6 @@ internal class DiaryRemote(context:Context,private val token:String, private val
         check(text.toByteArray(Charsets.UTF_8).contentEquals(bytes)){"原始编码无法无损往返"}
         return RemoteBook(id,text)
     }
-    // 纠正线索只读。沿用私有仓库核验、大文件按 SHA 下载及原始字节校验。
-    fun corrections(): String? {
-        val path = "data/knowledge/atlas/corrections.json"
-        return remoteFile("/contents/$path", checkPrivate(), optional = true,
-            maxBytes = HorizonCorrections.MAX_BYTES, expectedPath = path)?.text
-    }
     // Read-only: txt/ is not a diary book and never enters DiaryStore or its upload queue.
     private fun txtFile(path:String, revision:String):String {
         val endpoint="/contents/"+path.split('/').joinToString("/") { enc(it) }

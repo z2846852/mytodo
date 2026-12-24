@@ -17,6 +17,7 @@
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
+    <queries><package android:name="com.z2846852.mysoul"/></queries>
     <application android:name=".ThinkApp" android:icon="@drawable/mytodo_launcher" android:roundIcon="@drawable/mytodo_launcher" android:label="${todoAppLabel}" android:allowBackup="false" android:theme="@style/SoulTheme" android:usesCleartextTraffic="false">
         <service android:name=".WelfareSyncJobService" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
         <activity android:name="com.journeyapps.barcodescanner.CaptureActivity"
@@ -27,6 +28,7 @@
         <activity android:name=".StorageInventoryActivity" android:exported="false"/>
         <service android:name=".AlbumIngestJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false"/>
         <service android:name=".AlbumIngestService" android:foregroundServiceType="dataSync" android:exported="false"/>
+        <activity android:name=".LinkedActionActivity" android:exported="true" android:excludeFromRecents="true" android:label="添加行动"/>
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
