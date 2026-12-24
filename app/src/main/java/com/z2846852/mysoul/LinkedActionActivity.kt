@@ -14,13 +14,16 @@ class LinkedActionActivity : Activity() {
         val kind=intent.getStringExtra(ActionBridge.KIND).orEmpty()
         if(!ActionBridge.validKind(kind) || callingPackage!=ActionBridge.THINK || !ActionBridge.official(packageManager,ActionBridge.THINK) ||
             intent.action!=ActionBridge.ACTION || !ActionBridge.valid(src)){finish();return}
-        val store=TodoTaskStore(getSharedPreferences("soul",MODE_PRIVATE))
-        val state=runCatching{store.state()}.getOrElse{finish();return}
-        val existing=state.tasks.firstOrNull{it.id==ActionBridge.taskId(src,kind)}
+        val store=TodoTaskStore(this)
+        val existing=runCatching { store.find(ActionBridge.taskId(src,kind)) }.getOrElse {
+            Toast.makeText(this,"本机行动暂时无法读取，原内容未改动",Toast.LENGTH_LONG).show();finish();return
+        }
         if(existing!=null){
-            AlertDialog.Builder(this).setTitle("已有这条行动 · "+existing.status.label)
-                .setMessage(existing.title+if(existing.note.isBlank()) "" else "\n"+existing.note)
-                .setPositiveButton("返回原处"){_,_->finish()}.setOnCancelListener{finish()}.show()
+            editor=TodoTaskEditor(this,store,existing).also{ it.open(savedInstanceState?.getBundle("editor"),afterSave={
+                // The queue is already durable. Send only under the same explicit opt-in as Home.
+                LinkedResultSync.resume(applicationContext)
+                setResult(RESULT_OK); finish()
+            },afterCancel={finish()}) }
             return
         }
         val edit=EditText(this).apply{
@@ -39,6 +42,7 @@ class LinkedActionActivity : Activity() {
             }.onFailure{edit.error="未能保存，本机原记录未更改"}
         }
     }
+    private var editor:TodoTaskEditor?=null
     private var draft:EditText?=null
-    override fun onSaveInstanceState(out:Bundle){super.onSaveInstanceState(out);draft?.let{out.putString("draft",it.text.toString())}}
+    override fun onSaveInstanceState(out:Bundle){super.onSaveInstanceState(out);editor?.draft()?.let{out.putBundle("editor",it)};draft?.let{out.putString("draft",it.text.toString())}}
 }
