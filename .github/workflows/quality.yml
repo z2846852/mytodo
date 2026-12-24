@@ -151,15 +151,18 @@ jobs:
           adb -s emulator-5554 shell wm size 720x1480
           adb -s emulator-5554 shell wm density 320
           adb -s emulator-5554 shell settings put system font_scale 1.20
-          python3 scripts/qa_todo_actions_ui.py ui-evidence
-          python3 scripts/qa_todo_tools_ui.py ui-evidence
+          # Keep all independent diagnostics, but fail the job if ANY required journey fails.
+          result=0
+          python3 scripts/qa_todo_actions_ui.py ui-evidence || result=1
+          python3 scripts/qa_todo_tools_ui.py ui-evidence || result=1
           # Reader: real native view actions, synthetic content provider, no private repository.
-          adb -s emulator-5554 install MyTodo-QA-Tests.apk
-          adb -s emulator-5554 shell am instrument -w com.z2846852.mytodo.qa.test/com.z2846852.mysoul.ReadingJourneyInstrumentation | tee ui-evidence/reader-result.txt
-          grep -Fq 'PASS: query' ui-evidence/reader-result.txt
-          ! grep -Fq 'FAIL:' ui-evidence/reader-result.txt
+          adb -s emulator-5554 install MyTodo-QA-Tests.apk || result=1
+          adb -s emulator-5554 shell am instrument -w com.z2846852.mytodo.qa.test/com.z2846852.mysoul.ReadingJourneyInstrumentation | tee ui-evidence/reader-result.txt || result=1
+          grep -Fq 'PASS: query' ui-evidence/reader-result.txt || result=1
+          if grep -Fq 'FAIL:' ui-evidence/reader-result.txt; then result=1; fi
           # This deliberately replaces only our disposable QA application's data.
-          python3 scripts/qa_action_plan_migration.py --serial emulator-5554 --allow-reset-qa
+          python3 scripts/qa_action_plan_migration.py --serial emulator-5554 --allow-reset-qa || result=1
+          exit "$result"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

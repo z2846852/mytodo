@@ -95,43 +95,43 @@ def actions():
     assert not any("认知差集与纠正线索" in n.get("text","") or
                    "100 条事实" in n.get("text","") for n in dump())
     screenshot("02-cocoon-empty")
-    enter("home"); capture("fixture freezer")
+    enter("home"); capture("01 freezer")
     assert not state()["pending"]
-    result("fixture freezer","未完成（不做了）","not enough room")
+    result("01 freezer","未完成（不做了）","02 not enough room")
     snapshot = state()
     row = snapshot["tasks"][0]
-    assert row["status"]=="CLOSED" and row["note"]=="not enough room" and snapshot["pending"][0]["task"]==row
-    assert find(dump(),"回填待办结果：fixture freezer", "content-desc") is None
-    tap("行动历史 · 1",scroll=True); seek("fixture freezer",prefix=True,scroll=True)
+    assert row["status"]=="CLOSED" and row["note"]=="02 not enough room" and snapshot["pending"][0]["task"]==row
+    assert find(dump(),"回填待办结果：01 freezer", "content-desc") is None
+    tap("行动历史 · 1",scroll=True); seek("01 freezer",prefix=True,scroll=True)
     screenshot("03-history-result")
 
     # Result is closed but not erased. Separately exercise a still-open, scheduled action.
     back()
-    capture("plan tomorrow")
-    tap("回填待办结果：plan tomorrow","content-desc",scroll=True)
+    capture("03 plan tomorrow")
+    tap("回填待办结果：03 plan tomorrow","content-desc",scroll=True)
     tap("设置行动计划日期：","content-desc",prefix=True,scroll=True)
     tap("明天"); tap("保存",scroll=True)
     tap("待办筛选：以后","content-desc",scroll=True)
-    seek("回填待办结果：plan tomorrow","content-desc",scroll=True)
+    seek("回填待办结果：03 plan tomorrow","content-desc",scroll=True)
     screenshot("07-upcoming-plan")
     tap("待办筛选：未安排","content-desc",scroll=True)
-    assert find(dump(),"回填待办结果：plan tomorrow","content-desc") is None
+    assert find(dump(),"回填待办结果：03 plan tomorrow","content-desc") is None
     tap("待办筛选：全部","content-desc",scroll=True)
     tap("搜索待办","content-desc",scroll=True); tap("搜索关键词","content-desc")
     adb("shell","input","text","impossiblefixture")
     tap("查找")
     seek("清除待办搜索","content-desc",scroll=True)
-    assert find(dump(),"回填待办结果：plan tomorrow","content-desc") is None
+    assert find(dump(),"回填待办结果：03 plan tomorrow","content-desc") is None
     tap("清除待办搜索","content-desc",scroll=True)
-    seek("回填待办结果：plan tomorrow","content-desc",scroll=True)
+    seek("回填待办结果：03 plan tomorrow","content-desc",scroll=True)
 
     fixture(1); seek("回填待办结果：legacy open fixture","content-desc",scroll=True)
     tap("行动历史 · 1",scroll=True); seek("legacy done fixture",prefix=True,scroll=True)
     seek("没有记录时间",contains=True,scroll=True)
-    fixture(1500); capture("after cap"); result("after cap","已完成")
+    fixture(1500); capture("04 after cap"); result("04 after cap","已完成")
     snapshot = state()
     assert len(snapshot["tasks"])==1501 and len(snapshot["pending"])==1501
-    assert snapshot["pending"][-1]["task"]["title"]=="after cap"
+    assert snapshot["pending"][-1]["task"]["title"]=="04 after cap"
     stop(); launch(); seek("快速添加待办标题","content-desc")
     assert len(state()["pending"])==1501
     enter("cocoon"); tap("card fixture",contains=True,scroll=True)

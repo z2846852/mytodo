@@ -73,7 +73,7 @@ internal class HorizonDesk(
         space(header, 5)
         header.addView(text("把不懂、想核实或值得一试的事留在这里。打开一条，就能记下判断或转为行动。", 14f, c.muted))
         space(header, 12)
-        row(header, btn(if (cards.isEmpty()) "记第一条线索" else "＋ 记线索", true, add),
+        row(header, btn("记线索", true, add).apply { contentDescription = if (cards.isEmpty()) "记第一条线索" else "记线索" },
             btn("筛选搜索") { filters() }, btn("更多") { menu(rows) })
         if (filter.query.isNotBlank() || filter.origin != HorizonOrigin.ANY || filter.recent) {
             space(header, 7)
