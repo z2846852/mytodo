@@ -5,6 +5,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ActionPlanTest {
+    @Test fun homeKeepsEveryUnfinishedDayAndNeverSchedulesImplicitly(){
+        val today=LocalDate.of(2026,12,31)
+        assertEquals("status = 'OPEN'",ActionPlan.where(PlanLane.ALL,null,"",today).first)
+        assertNull(ActionPlan.captureDay(PlanLane.ALL,today))
+        assertNull(ActionPlan.captureDay(PlanLane.INBOX,today))
+        assertEquals("2026-12-31",ActionPlan.captureDay(PlanLane.TODAY,today))
+        assertEquals("2027-01-01",ActionPlan.captureDay(PlanLane.UPCOMING,today))
+    }
     private val dec31=LocalDate.of(2026,12,31)
     @Test fun localDaysDoNotExpireAtMidnightOrBecomeFakeDeadlines() {
         assertEquals("未安排", ActionPlan.caption(null,dec31))

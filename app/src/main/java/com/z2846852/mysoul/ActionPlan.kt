@@ -8,6 +8,11 @@ internal enum class PlanLane(val label: String) {
 }
 
 internal object ActionPlan {
+    fun captureDay(lane:PlanLane,today:LocalDate):String?=when(lane){
+        PlanLane.TODAY->today.toString()
+        PlanLane.UPCOMING->today.plusDays(1).toString()
+        else->null
+    }
     fun day(raw: String?): LocalDate? = raw?.let { LocalDate.parse(it) }
 
     fun caption(raw: String?, today: LocalDate): String {

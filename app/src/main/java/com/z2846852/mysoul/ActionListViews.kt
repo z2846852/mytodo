@@ -62,9 +62,10 @@ internal class ActionListViews(val a: Activity) {
             strip.addView(t,LinearLayout.LayoutParams(0,-2,1f).apply {setMargins(dp(1),dp(2),dp(1),dp(2))})
         }
     }
-    fun actionRow(host:LinearLayout,entry:PlannedAction,today:LocalDate,open:()->Unit) {
+    fun actionRow(host:LinearLayout,entry:PlannedAction,today:LocalDate,done:()->Unit,tomorrow:()->Unit,open:()->Unit) {
         val task=entry.task
         val strip=row().apply{minimumHeight=dp(63)};host.addView(strip)
+        strip.addView(ctl("○","完成："+task.title,c.panel,c.green,done).apply{textSize=24f;minimumWidth=dp(46)})
         val content=column().apply {
             gravity=Gravity.CENTER_VERTICAL;minimumHeight=dp(60);isClickable=true;isFocusable=true
             setPadding(dp(1),dp(6),dp(6),dp(6));contentDescription="打开待办："+task.title
@@ -78,7 +79,8 @@ internal class ActionListViews(val a: Activity) {
         val tags=listOfNotNull(entry.day?.let{ActionPlan.caption(it,today)},source).joinToString(" · ")
         if(tags.isNotEmpty())content.addView(text(tags,12f,if(entry.day!=null)c.amber else c.muted))
         if(task.note.isNotBlank())content.addView(text(task.note,13f,c.muted).apply {maxLines=1;ellipsize=TextUtils.TruncateAt.END})
-        strip.addView(ctl("回填","回填待办结果："+task.title,c.panel,c.green,open))
+        if(entry.day==null||entry.day<=today.toString())
+            strip.addView(ctl("明天","移到明天："+task.title,c.panel,c.green,tomorrow))
         line(host)
     }
 }

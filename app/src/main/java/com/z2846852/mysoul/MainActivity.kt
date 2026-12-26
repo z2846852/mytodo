@@ -50,7 +50,6 @@ class MainActivity : Activity() {
     private var archiving = false
     private var migrationReading = false
     private var todoHistory: AlertDialog? = null
-    private var openStart=0
     private var actionLane=PlanLane.ALL
     private var openSearch=""
     private var historySearch=""
@@ -62,11 +61,63 @@ class MainActivity : Activity() {
     private var actionSyncSummary: TextView? = null
     private val toolbox by lazy { TodoToolbox(this, ::openTool) }
     private var quickDraft = ""
-    private var homeScroll: ScrollView? = null
+    private var homeScroll: ListView? = null
+    private var homeOffset=0
+    private var renderedDay=java.time.LocalDate.now()
+    private var toolBook=false
+    private var undoBar:LinearLayout?=null
+    private data class Change(val before:PlannedAction,val after:TodoTask,val day:String?)
+    private val changes=mutableListOf<Change>()
+    private val hideUndo=Runnable{undoBar?.visibility=View.GONE;changes.clear()}
+    private val timer=android.os.Handler(android.os.Looper.getMainLooper())
+    private fun drawUndo(){
+        val bar=undoBar?:return
+        bar.removeAllViews()
+        val last=changes.lastOrNull()
+        bar.visibility=if(last==null)View.GONE else View.VISIBLE
+        if(last==null)return
+        val ui=ActionListViews(this)
+        bar.addView(ui.text((if(last.after.status==TodoStatus.DONE)"已完成 · " else "已移到明天 · ")+last.after.title,14f).apply{
+            maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END
+        },LinearLayout.LayoutParams(0,-2,1f))
+        bar.addView(ui.ctl("撤销","撤销上次操作",colors.panel,colors.green){
+            if(changes.lastOrNull()!==last)return@ctl
+            changes.removeAt(changes.lastIndex)
+            val task=last.before.task
+            runCatching{tasks.edit(task.id,task.title,task.note,TodoStatus.OPEN,last.after,last.day,last.before.day)}
+                .onSuccess{restored->
+                    val i=changes.indexOfLast{it.after.id==restored.id}
+                    if(i>=0)changes[i]=changes[i].copy(after=restored)
+                }.onFailure{toast("任务已变化或无法撤销，请查看历史")}
+            updateAfterQuick()
+        })
+    }
+    private fun updateAfterQuick(){
+        timer.removeCallbacks(hideUndo);timer.postDelayed(hideUndo,7000)
+        refreshHome();syncActionHistory()
+    }
+    private fun quick(entry:PlannedAction,done:Boolean){
+        val task=entry.task
+        val day=if(done)null else java.time.LocalDate.now().plusDays(1).toString()
+        runCatching{tasks.edit(task.id,task.title,task.note,if(done)TodoStatus.DONE else TodoStatus.OPEN,task,entry.day,day)}
+            .onSuccess{changes.add(Change(entry,it,day));updateAfterQuick()}
+            .onFailure{toast("未保存，请检查最新任务");refreshHome()}
+    }
+    override fun onResume(){
+        super.onResume()
+        if(ready&&screen==0&&renderedDay!=java.time.LocalDate.now()){
+            actionLane=PlanLane.ALL;openSearch="";show(0)
+        }
+    }
+    private fun backFromBook(){
+        val dest=if(toolBook)8 else 0
+        toolBook=false;show(dest)
+    }
     private val qaBuild get() = packageName.endsWith(".qa")
 
     override fun onCreate(state: Bundle?) {
         val discard = bootApp.discardSavedState()
+        toolBook=!discard&&state?.getBoolean("book_from_tools")==true
         super.onCreate(if (discard) null else state)
         quickDraft = if (discard) "" else state?.getString("quick_action_draft").orEmpty()
         toolbox.query = if(discard) "" else state?.getString("tool_query").orEmpty()
@@ -75,7 +126,6 @@ class MainActivity : Activity() {
         if (!discard && state!=null) {
             actionLane=PlanLane.entries.find { it.name==state.getString("action_lane") } ?: PlanLane.ALL
             openSearch=state.getString("action_query").orEmpty()
-            openStart=state.getInt("action_start",0).coerceAtLeast(0)
         }
         updater.recordInstalledVersion()
         token = runCatching { vault.read("pat").orEmpty() }.getOrElse { vaultError = true; "" }
@@ -114,11 +164,12 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
         if (txtPage?.back() == true) return
-        if (screen != 0) show(0) else super.onBackPressed()
+        if(screen==7)backFromBook() else if (screen != 0) show(0) else super.onBackPressed()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         saveActionSurface(outState)
+        outState.putBoolean("book_from_tools",toolBook)
         outState.putBoolean("migration_tools_open", screen == 6)
         outState.putString("quick_action_draft", quickDraft)
         outState.putString("tool_query", toolbox.query)
@@ -126,12 +177,12 @@ class MainActivity : Activity() {
         outState.putBoolean("tool_pins", toolbox.onlyPins)
         outState.putString("action_lane",actionLane.name)
         outState.putString("action_query",openSearch)
-        outState.putInt("action_start",openStart)
         super.onSaveInstanceState(outState)
     }
 
     override fun onDestroy() {
         txtPage?.close()
+        timer.removeCallbacks(hideUndo)
         txtWorker.shutdownNow()
         executor.shutdown()
         super.onDestroy()
@@ -165,7 +216,11 @@ class MainActivity : Activity() {
             label(this, title, 18f)
         }
 
-    private fun refreshHome() = show(0, homeScroll?.scrollY ?: 0)
+    private fun refreshHome(){
+        val old=homeScroll
+        homeOffset=old?.getChildAt(0)?.top?:0
+        show(0,old?.firstVisiblePosition?:0)
+    }
     private fun show(next: Int, scrollAt: Int = 0) {
         txtPage?.close()
         txtPage = null
@@ -190,18 +245,23 @@ class MainActivity : Activity() {
             // The installed/previous versions remain available together in Settings.
         }
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        if (screen == 0 || screen == 8) {
-            val scroll = ScrollView(this).apply { isFillViewport = true; addView(body) }
-            homeScroll = if(screen==0) scroll else null
-            root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-            if (scrollAt > 0) scroll.post { if (homeScroll === scroll) scroll.scrollTo(0, scrollAt) }
-        } else {
-            homeScroll = null
-            root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
-        }
+        homeScroll=null;undoBar=null
+        if(screen==0){
+            val feed=ListView(this).apply{
+                divider=null;itemsCanFocus=true
+                addHeaderView(body,null,false)
+            }
+            homeScroll=feed
+            root.addView(feed,LinearLayout.LayoutParams(-1,0,1f))
+            undoBar=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;root.addView(this)}
+            drawUndo()
+        }else if(screen==8){
+            root.addView(ScrollView(this).apply{addView(body)},LinearLayout.LayoutParams(-1,0,1f))
+        }else root.addView(body,LinearLayout.LayoutParams(-1,0,1f))
         val nav = ThinkTabChrome.navigation(this, if (screen == 6) "migration_settings" else ThinkLastTab.main(screen)) { entry ->
             if (entry == ThinkLastTab.BACKUP) ThinkTabChrome.open(this, entry)
-            else if (ThinkLastTab.mainIndex(entry) != screen) show(ThinkLastTab.mainIndex(entry))
+            else if(ThinkLastTab.mainIndex(entry)==0){actionLane=PlanLane.ALL;openSearch="";show(0)}
+            else if (ThinkLastTab.mainIndex(entry) != screen){toolBook=false;show(ThinkLastTab.mainIndex(entry))}
         }
         root.addView(nav)
         setContentView(root)
@@ -211,29 +271,30 @@ class MainActivity : Activity() {
             7 -> {
                 if (token.isNotBlank() && txtSource == null)
                     txtSource = DiaryRemote(applicationContext, token, bootApp.txtShelfCache.session())
-                txtPage = TxtShelfPage(this, body, nav, txtSource, txtWorker, { settings() }, { show(0) }).also { it.open() }
+                txtPage = TxtShelfPage(this, body, nav, txtSource, txtWorker, { settings() }, { backFromBook() }).also { it.open() }
             }
             8 -> {
                 TodoDesign.mast(this, body, "MY TODO   /   工具", "工具箱", "找一个工具，或把常用的固定下来。")
                 toolbox.render(body)
             }
             else -> {
-                val date=java.text.SimpleDateFormat("M 月 d 日 · EEEE", java.util.Locale.SIMPLIFIED_CHINESE).format(java.util.Date())
-                TodoDesign.mast(this, body, date, "今天", "")
+                renderedDay=java.time.LocalDate.now()
                 home()
+                val offset=homeOffset;homeOffset=0
+                if(scrollAt>0||offset!=0)homeScroll?.setSelectionFromTop(scrollAt,offset)
             }
         }
     }
 
     private fun openTool(target:TodoToolCatalog.Target) {
         when(target){
-            TodoToolCatalog.Target.TODAY -> show(0)
+            TodoToolCatalog.Target.TODAY -> {actionLane=PlanLane.ALL;openSearch="";show(0)}
             TodoToolCatalog.Target.HISTORY -> { historyStart=0; showTodoHistory() }
             TodoToolCatalog.Target.WISHES -> WelfareBoard(this,prefs) {}.open()
             TodoToolCatalog.Target.WANTS -> showWants()
             TodoToolCatalog.Target.EXPERIMENTS -> ResearchOverview.open(this,prefs,WelfareHistory.catalog(this,prefs)) {}
             TodoToolCatalog.Target.EXPERIMENT_LOG -> experimentQueue()
-            TodoToolCatalog.Target.BOOKS -> show(7)
+            TodoToolCatalog.Target.BOOKS -> {toolBook=true;show(7)}
             TodoToolCatalog.Target.BACKUP -> ThinkTabChrome.open(this,ThinkLastTab.BACKUP)
             TodoToolCatalog.Target.COMPUTER -> ThinkTabChrome.open(this,ThinkLastTab.COMPUTER)
             TodoToolCatalog.Target.STORAGE -> startActivity(Intent(this,StorageInventoryActivity::class.java))
@@ -254,13 +315,13 @@ class MainActivity : Activity() {
         val ui=ActionListViews(this)
         val today=java.time.LocalDate.now()
         val inbox=ui.box(body)
-        inbox.addView(ui.text("快速记录",18f,colors.text,true))
-        inbox.addView(ui.text(when(actionLane){PlanLane.TODAY -> "记到今天；不需要先填细节。";PlanLane.UPCOMING -> "记到明天；之后可选其他日期。";else -> "先记下来，想好哪天做再安排。"},13f,colors.muted))
-        ui.spacer(inbox,7)
+        val dayText=java.text.SimpleDateFormat("M 月 d 日 · EEEE",java.util.Locale.SIMPLIFIED_CHINESE).format(java.util.Date())
+        inbox.addView(ui.text("今天    "+dayText,17f,colors.text,true))
+        ui.spacer(inbox,6)
         val capture=ui.row().apply { background=ui.surface(colors.bg,14,colors.line);setPadding(dp(8),0,dp(3),0) }
         inbox.addView(capture)
         val title = EditText(this).apply {
-            isSingleLine=true;hint="记一件要做的事";contentDescription="快速添加待办标题"
+            isSingleLine=true;hint=when(actionLane){PlanLane.TODAY->"添加到今天";PlanLane.UPCOMING->"添加到明天";else->"随手记一件事"};contentDescription="快速添加待办标题"
             inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             imeOptions=android.view.inputmethod.EditorInfo.IME_ACTION_DONE
             filters=arrayOf(android.text.InputFilter.LengthFilter(TodoTaskList.MAX_TITLE))
@@ -276,11 +337,11 @@ class MainActivity : Activity() {
         fun add(){
             val value=title.text.toString().trim()
             if(value.isEmpty()){title.error="请输入待办标题";return}
-            runCatching { tasks.capture(value, when(actionLane){PlanLane.TODAY -> java.time.LocalDate.now().toString();PlanLane.UPCOMING -> java.time.LocalDate.now().plusDays(1).toString();else -> null}) }
+            runCatching { tasks.capture(value,ActionPlan.captureDay(actionLane,java.time.LocalDate.now())) }
                 .onSuccess {
                     getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(title.windowToken,0)
-                    title.setText("");openStart=0;openSearch=""
-                    refreshHome()
+                    title.setText("");openSearch=""
+                    show(0)
                     body.announceForAccessibility("已记入待办："+value)
                 }.onFailure { title.error="未保存，原稿保留，请重试" }
         }
@@ -290,15 +351,14 @@ class MainActivity : Activity() {
         val data=runCatching{tasks.counts()}.getOrElse{label(daily,"本机清单无法读取，原内容未改动。");return}
         val toolbar=ui.row();daily.addView(toolbar)
         toolbar.addView(ui.text("行动清单",19f,colors.text,true),LinearLayout.LayoutParams(0,-2,1f))
-        toolbar.addView(ui.ctl("搜索","搜索待办",colors.panel,colors.green){ui.search("待办",openSearch){openSearch=it;openStart=0;refreshHome()}})
-        toolbar.addView(ui.ctl("历史","打开行动历史",colors.panel,colors.muted){historyStart=0;historyScrollY=0;showTodoHistory()})
-        ui.lanes(daily,actionLane){actionLane=it;openStart=0;refreshHome()}
+        toolbar.addView(ui.ctl("搜索","搜索待办",colors.panel,colors.green){ui.search("待办",openSearch){openSearch=it;show(0)}})
+        toolbar.addView(ui.ctl("历史 "+data.history,"打开行动历史",colors.panel,colors.muted){historyStart=0;historyScrollY=0;showTodoHistory()})
+        ui.lanes(daily,actionLane){actionLane=it;show(0)}
         val total=tasks.matching(actionLane,null,openSearch,today)
-        openStart=pageStart(openStart,total)
-        val entries=tasks.plannedPage(actionLane,null,openSearch,today,openStart)
+        val lane=actionLane;val term=openSearch
         if(openSearch.isNotEmpty()){
             daily.addView(ui.ctl("「"+openSearch+"」 · 清除搜索","清除待办搜索",colors.selected,colors.green){
-                openSearch="";openStart=0;refreshHome()})
+                openSearch="";show(0)})
         }
         val explanation=when(actionLane){
             PlanLane.ALL -> "全部待办"
@@ -307,7 +367,7 @@ class MainActivity : Activity() {
             PlanLane.INBOX -> "还没有定日期的事"
         }
         daily.addView(ui.text(explanation+" · "+total,12f,colors.muted).apply {setPadding(0,dp(12),0,dp(6))})
-        if(entries.isEmpty()){
+        if(total==0){
             val empty=when {
                 openSearch.isNotEmpty()->"没有匹配的待办。"
                 actionLane==PlanLane.TODAY->"今天还没有计划。"
@@ -323,12 +383,29 @@ class MainActivity : Activity() {
                 else->"哪怕只写几个字，也可以先存到本机。"
             },13f,colors.muted).apply{setPadding(0,dp(4),0,dp(10))})
         }
-        entries.forEach{entry->ui.actionRow(daily,entry,today){editTask(entry.task)}}
-        pageControls(daily,total,openStart){openStart=it;show(0)}
-        val history=ui.box(body)
-        history.addView(ui.ctl("行动历史 · "+data.history,"行动历史 · "+data.history,colors.bg,colors.text){
-            historyStart=0;historyScrollY=0;showTodoHistory()})
-        actionSyncSummary=ui.text(actionFooter(data.pending),12f,colors.muted).also{it.setPadding(0,dp(8),0,0);history.addView(it)}
+        actionSyncSummary=ui.text(actionFooter(data.pending),12f,colors.muted).also{daily.addView(it)}
+        homeScroll?.adapter=actionAdapter(total,lane,null,term,today){host,entry->
+            ui.actionRow(host,entry,today,{quick(entry,true)},{quick(entry,false)}){editTask(entry.task)}
+        }
+    }
+    private fun actionAdapter(total:Int,lane:PlanLane?,status:TodoStatus?,term:String,today:java.time.LocalDate,
+        bind:(LinearLayout,PlannedAction)->Unit)=object:BaseAdapter(){
+        private val pages=android.util.LruCache<Int,List<PlannedAction>>(4)
+        override fun getCount()=total
+        override fun getItemId(position:Int)=position.toLong()
+        override fun getItem(position:Int):PlannedAction?{
+            val start=position/TodoTaskStore.PAGE*TodoTaskStore.PAGE
+            val rows=pages.get(start)?:tasks.plannedPage(lane,status,term,today,start).also{pages.put(start,it)}
+            return rows.getOrNull(position-start)
+        }
+        override fun getView(position:Int,convertView:View?,parent:android.view.ViewGroup):View{
+            val box=convertView as? LinearLayout?:LinearLayout(this@MainActivity).apply{
+                orientation=LinearLayout.VERTICAL;setBackgroundColor(colors.panel);setPadding(dp(10),0,dp(10),0)
+            }
+            box.removeAllViews()
+            getItem(position)?.let{bind(box,it)}
+            return box
+        }
     }
 
     private fun actionFooter(pending:Int):String = when {
@@ -375,15 +452,6 @@ class MainActivity : Activity() {
                 }.show() })
     }
 
-    private fun pageStart(start:Int,total:Int)=start.coerceIn(0,(total-1).coerceAtLeast(0)/TodoTaskStore.PAGE*TodoTaskStore.PAGE)
-    private fun pageControls(panel:LinearLayout,total:Int,at:Int,go:(Int)->Unit) {
-        if(total<=TodoTaskStore.PAGE)return
-        val nav=LinearLayout(this).also{panel.addView(it)}
-        if(at>0) shortcut(nav,"上一页"){go((at-TodoTaskStore.PAGE).coerceAtLeast(0))}
-        label(nav,"${at+1}–${(at+TodoTaskStore.PAGE).coerceAtMost(total)} / $total")
-        if(total-at>TodoTaskStore.PAGE) shortcut(nav,"下一页"){go(at+TodoTaskStore.PAGE)}
-    }
-
     private fun actionArchiveEnabled() = prefs.getBoolean("todo_action_history_opt_in_v1", false)
     private fun actionStatus(pending: Int): String = when {
         actionSyncing -> pending.toString() + " 待同步 · 正在同步"
@@ -416,19 +484,8 @@ class MainActivity : Activity() {
         })
         val today=java.time.LocalDate.now()
         val total=tasks.matching(null,historyFilter,historySearch,today)
-        historyStart=pageStart(historyStart,total)
-        val rows=tasks.plannedPage(null,historyFilter,historySearch,today,historyStart)
-        if (rows.isEmpty()) label(panel, "这个状态暂时没有记录。")
-        val date = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
-        rows.forEach { (item,_,waiting) ->
-            val changed = item.resolvedAt?.let { date.format(java.util.Date(it)) } ?: "没有记录时间"
-            val pending = if (waiting && actionArchiveEnabled() && !qaBuild) " · 待同步" else ""
-            button(panel, item.title + "\n" + item.status.label + " · " + changed + pending + (if(item.note.isBlank()) "" else "\n"+item.note)) {
-                todoHistory?.dismiss()
-                editTask(item, fromHistory = true)
-            }.apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(4), dp(10), dp(4)) }
-        }
-        pageControls(panel,total,historyStart){historyStart=it;historyScrollY=0;showTodoHistory()}
+        if(total==0)label(panel,"这个状态暂时没有记录。")
+        val date=java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT)
         if (data.pending!=0 && !qaBuild) {
             button(panel, if (actionArchiveEnabled()) "同步私有 My Diary" else "开启行动历史同步") {
                 if (actionArchiveEnabled()) {
@@ -436,16 +493,24 @@ class MainActivity : Activity() {
                 } else configureActionHistory()
             }
         }
-        val scroller=ScrollView(this).apply{addView(panel)}
-        val restore=historyScrollY
-        val d = AlertDialog.Builder(this).setTitle("行动历史")
-            .setView(scroller).setPositiveButton("关闭",null).create()
-        todoHistory = d
-        d.setOnDismissListener { if (todoHistory === d) todoHistory = null }
+        val scroller=ListView(this).apply{itemsCanFocus=true;addHeaderView(panel,null,false)}
+        scroller.adapter=actionAdapter(total,null,historyFilter,historySearch,today){box,entry->
+            val item=entry.task
+            val changed=item.resolvedAt?.let{date.format(java.util.Date(it))}?:"没有记录时间"
+            val pending=if(entry.pending&&actionArchiveEnabled()&&!qaBuild)" · 待同步" else ""
+            button(box,item.title+"\n"+item.status.label+" · "+changed+pending+if(item.note.isBlank())"" else "\n"+item.note){
+                todoHistory?.dismiss();editTask(item,fromHistory=true)
+            }.gravity=Gravity.START or Gravity.CENTER_VERTICAL
+        }
+        val d=AlertDialog.Builder(this).setTitle("行动历史 · "+total).setView(scroller).setPositiveButton("关闭",null).create()
+        todoHistory=d
+        d.setOnDismissListener{if(todoHistory===d)todoHistory=null}
         d.show()
-        scroller.post { if(todoHistory===d){ scroller.scrollTo(0,restore);scroller.setOnScrollChangeListener { _,_,y,_,_->historyScrollY=y } } }
+        scroller.setSelectionFromTop(historyStart.coerceAtMost(total),-historyScrollY)
+        scroller.setOnScrollChangeListener{_,_,_,_,_->
+            if(todoHistory===d){historyStart=scroller.firstVisiblePosition;historyScrollY=-(scroller.getChildAt(0)?.top?:0)}
+        }
     }
-
     private fun configureActionHistory() {
         if (qaBuild) { toast("QA 版不会写入个人仓库"); return }
         val enabled = actionArchiveEnabled()

@@ -115,7 +115,8 @@ internal class TodoTaskStore(context:Context) {
         val (where,args)=ActionPlan.where(lane,status,term,today)
         val order=when(lane) {
             null -> "changed DESC,seq DESC"
-            PlanLane.TODAY, PlanLane.UPCOMING -> "plan_day ASC,seq DESC"
+            PlanLane.TODAY -> "plan_day DESC,seq DESC"
+            PlanLane.UPCOMING -> "plan_day ASC,seq DESC"
             else -> "seq DESC"
         }
         return db.rawQuery("SELECT payload,plan_day,EXISTS(SELECT 1 FROM events WHERE events.task_id=tasks.id AND sent=0) FROM tasks WHERE "+where+
@@ -158,6 +159,7 @@ internal class TodoTaskStore(context:Context) {
         check(day(id)==oldDay){"行动已被修改"}
         updateInside(d,id,title,note,status,expected)
         if(status==TodoStatus.OPEN && oldDay!=newDay)putDay(d,id,newDay)
+        requireNotNull(find(d,id))
     }
     private fun updateInside(d:SQLiteDatabase,id:String,title:String,note:String,status:TodoStatus,expected:TodoTask?) {
         val previous=requireNotNull(find(d,id))
