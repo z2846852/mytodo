@@ -350,9 +350,9 @@ class MainActivity : Activity() {
         val daily=ui.box(body)
         val data=runCatching{tasks.counts()}.getOrElse{label(daily,"本机清单无法读取，原内容未改动。");return}
         val toolbar=ui.row();daily.addView(toolbar)
-        toolbar.addView(ui.text("行动清单",19f,colors.text,true),LinearLayout.LayoutParams(0,-2,1f))
+        toolbar.addView(ui.text("待办",17f,colors.text,true),LinearLayout.LayoutParams(0,-2,1f))
         toolbar.addView(ui.ctl("搜索","搜索待办",colors.panel,colors.green){ui.search("待办",openSearch){openSearch=it;show(0)}})
-        toolbar.addView(ui.ctl("历史 "+data.history,"打开行动历史",colors.panel,colors.muted){historyStart=0;historyScrollY=0;showTodoHistory()})
+        toolbar.addView(ui.ctl("行动历史 · "+data.history,"打开行动历史",colors.panel,colors.muted){historyStart=0;historyScrollY=0;showTodoHistory()})
         ui.lanes(daily,actionLane){actionLane=it;show(0)}
         val total=tasks.matching(actionLane,null,openSearch,today)
         val lane=actionLane;val term=openSearch

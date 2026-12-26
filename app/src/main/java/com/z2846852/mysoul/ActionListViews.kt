@@ -68,7 +68,7 @@ internal class ActionListViews(val a: Activity) {
         strip.addView(ctl("○","完成："+task.title,c.panel,c.green,done).apply{textSize=24f;minimumWidth=dp(46)})
         val content=column().apply {
             gravity=Gravity.CENTER_VERTICAL;minimumHeight=dp(60);isClickable=true;isFocusable=true
-            setPadding(dp(1),dp(6),dp(6),dp(6));contentDescription="打开待办："+task.title
+            setPadding(dp(1),dp(6),dp(6),dp(6));contentDescription="回填待办结果："+task.title
             background=RippleDrawable(ColorStateList.valueOf(0x22777777),null,surface(c.panel,8))
             setOnClickListener{open()}
         }

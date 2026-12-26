@@ -166,6 +166,15 @@ def actions():
     tap("清除待办搜索","content-desc",scroll=True)
     seek("回填待办结果：03 plan tomorrow","content-desc",scroll=True)
 
+    # Exercise the default all-open feed, immediate state transitions and inverse operations.
+    capture("quick fixture")
+    tap("移到明天：quick fixture","content-desc",scroll=True)
+    tap("撤销上次操作","content-desc")
+    seek("移到明天：quick fixture","content-desc",scroll=True)
+    tap("完成：quick fixture","content-desc",scroll=True)
+    tap("撤销上次操作","content-desc")
+    seek("回填待办结果：quick fixture","content-desc",scroll=True)
+    assert next(t for t in state()["tasks"] if t["title"]=="quick fixture")["status"]=="OPEN"
     fixture(1); seek("回填待办结果：legacy open fixture","content-desc",scroll=True)
     tap("行动历史 · 1",scroll=True); seek("legacy done fixture",prefix=True,scroll=True)
     seek("没有记录时间",contains=True,scroll=True)
