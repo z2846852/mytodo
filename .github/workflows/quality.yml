@@ -1,7 +1,7 @@
 name: My Todo independent quality
 on:
   push:
-    branches: [main, qa/mytodo-split, qa/todo-actions, qa/todo-redesign]
+    branches: [qa/debt-ownership-20261227, main, qa/mytodo-split, qa/todo-actions, qa/todo-redesign]
     paths-ignore: ['data/**']
   pull_request:
     branches: [main]
@@ -105,7 +105,7 @@ jobs:
             app/build/reports/
   action-ui-smoke:
     # This isolated device has synthetic state only and no credentials.
-    if: github.ref == 'refs/heads/qa/todo-actions' || github.ref == 'refs/heads/qa/todo-redesign' || github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/qa/debt-ownership-20261227' || github.ref == 'refs/heads/qa/todo-actions' || github.ref == 'refs/heads/qa/todo-redesign' || github.event_name == 'workflow_dispatch'
     needs: quality
     runs-on: ubuntu-24.04
     timeout-minutes: 25
