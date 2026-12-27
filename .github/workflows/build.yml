@@ -15,6 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Verify exact pinned MyKit files before signing
+        run: python3 quality/mykit/check_snapshot.py --require-legacy update --require-legacy calendar
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

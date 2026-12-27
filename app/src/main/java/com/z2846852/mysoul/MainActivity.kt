@@ -106,7 +106,8 @@ class MainActivity : Activity() {
     override fun onResume(){
         super.onResume()
         if(ready&&screen==0&&renderedDay!=java.time.LocalDate.now()){
-            actionLane=PlanLane.ALL;openSearch="";show(0)
+            // Date-relative membership changes, not the user’s selected lane or query.
+            refreshHome()
         }
     }
     private fun backFromBook(){

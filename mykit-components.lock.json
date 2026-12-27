@@ -111,6 +111,11 @@
       "source": "mykit/src/main/java/com/z2846852/mykit/GitDiffView.kt",
       "sha": "80d40b387f8f9fdcecc377edd453ee305dec7005",
       "commit": "c38b9f209aa9ae9fb4ab0e3028c02c825c33b990"
+    },
+    "quality/mykit/check_snapshot.py": {
+      "source": "scripts/check_snapshot.py",
+      "sha": "b574c3ae57ed9bcfbdeda47b4fffbaba46ccc75d",
+      "commit": "8faccdf20702e8656fe4e1138b0f66bcc9a8618c"
     }
   }
 }

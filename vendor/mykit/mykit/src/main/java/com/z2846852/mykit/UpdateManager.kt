@@ -89,7 +89,7 @@ class UpdateManager(private val activity: android.app.Activity, private val conf
     }
     private fun closeProgress(){panel?.dismiss();panel=null;label=null;bar=null;details=null;versionInfo=null}
 
-
+    
     private val installPrefs=activity.getSharedPreferences("mykit-install",0)
     private fun token(): String = vault.read(config.repository) ?: ""
     private fun saveToken(value:String) {
