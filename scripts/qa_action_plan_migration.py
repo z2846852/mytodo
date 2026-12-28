@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exact v1 fixture and v2 migration oracle. No real files/phones; UI QA may seed ONLY an isolated emulator."""
+"""Exact v1 fixture and v3 migration oracle. No real files/phones; UI QA may seed ONLY an isolated emulator."""
 import argparse, json, re, sqlite3, subprocess, tempfile
 from pathlib import Path
 from uuid import UUID
@@ -31,7 +31,8 @@ def before(db):
             db.execute('SELECT seq,eid,task_id,payload,sent FROM events ORDER BY seq').fetchall())
 
 def verify(db,original):
-    assert db.execute('PRAGMA user_version').fetchone()[0]==2
+    assert db.execute('PRAGMA user_version').fetchone()[0]==3
+    assert db.execute('SELECT count(*) FROM task_sync_base').fetchone()[0]==0
     assert before(db)==original, 'Payloads, stable IDs, sequence, queue acknowledgements changed'
     assert db.execute('SELECT COUNT(*) FROM tasks WHERE plan_day IS NULL').fetchone()[0]==ROWS
     assert db.execute("SELECT title_text FROM tasks WHERE instr(lower(note_text),lower(?))>0",('% and _',)).fetchall()==[(f'Synthetic {ROWS}',)]
@@ -48,12 +49,12 @@ def main():
             # Execute the shipping migration DDL against an actual SQLite database; emulate Kotlin JSON backfill.
             body=DST.read_text(encoding='utf-8').split('override fun onUpgrade',1)[1].split('private val helper=',1)[0]
             ddl=re.findall(r'db\.execSQL\("([^"]+)"\)',body)
-            assert len(ddl)==4
+            assert len(ddl)==5
             for sql in ddl: db.execute(sql)
             for seq,_,_,_,payload in original[0]:
                 row=json.loads(payload); db.execute('UPDATE tasks SET title_text=?,note_text=? WHERE seq=?',(row['title'],row['note'],seq))
-            db.execute('PRAGMA user_version=2'); verify(db,original); db.close()
-            print(f'Host SQLite v1 to v2 DDL, {ROWS} unchanged payloads, all receipts, literal note search verified.')
+            db.execute('PRAGMA user_version=3'); verify(db,original); db.close()
+            print(f'Host SQLite v1 to v3 DDL, {ROWS} unchanged payloads, all receipts, literal note search verified.')
             return
         assert args.allow_reset_qa and re.fullmatch(r'emulator-\d+',args.serial), 'Test supports disposable emulators only, with explicit --allow-reset-qa'
         def adb(*cmd, data=None):

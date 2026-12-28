@@ -10,15 +10,21 @@ internal object LinkedResultSync {
     fun resume(context:Context) {
         val app=context.applicationContext
         val prefs=app.getSharedPreferences("soul",Context.MODE_PRIVATE)
-        if(app.packageName!=ActionBridge.TODO || !prefs.getBoolean("todo_action_history_opt_in_v1",false))return
+        if(app.packageName!=ActionBridge.TODO || (!prefs.getBoolean("todo_action_history_opt_in_v1",false) &&
+            !prefs.getBoolean(TodoSyncProtocol.OPT_IN,false)))return
         io.execute {
             runCatching {
                 val vault=SecureStore(app,"soul_vault","soul_token_v1")
                 val token=vault.read("pat").orEmpty()
                 if(token.isBlank())return@runCatching
                 val tasks=TodoTaskStore(app)
-                val remote=TodoHistoryCloud(app,token)
-                drain(tasks,remote){prefs.getBoolean("todo_action_history_opt_in_v1",false) && vault.read("pat")==token}
+                if(prefs.getBoolean("todo_action_history_opt_in_v1",false))runCatching{
+                    val remote=TodoHistoryCloud(app,token)
+                    drain(tasks,remote){prefs.getBoolean("todo_action_history_opt_in_v1",false) && vault.read("pat")==token}
+                }
+                if(prefs.getBoolean(TodoSyncProtocol.OPT_IN,false))TodoTaskCloud(app,token).sync(tasks){
+                    prefs.getBoolean(TodoSyncProtocol.OPT_IN,false) && vault.read("pat")==token
+                }
             }
             // A failed or interrupted batch remains in the local outbox.
         }

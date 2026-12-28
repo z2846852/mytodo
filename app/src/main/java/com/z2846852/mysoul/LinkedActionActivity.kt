@@ -38,6 +38,7 @@ class LinkedActionActivity : Activity() {
             val text=edit.text.toString().trim()
             if(text.length !in 1..TodoTaskList.MAX_TITLE){edit.error="请填 1 至 280 字";return@setOnClickListener}
             runCatching{store.captureLinked(src,text,kind)}.onSuccess {
+                LinkedResultSync.resume(applicationContext)
                 Toast.makeText(this,"已加入待办",Toast.LENGTH_SHORT).show();setResult(RESULT_OK);finish()
             }.onFailure{edit.error="未能保存，本机原记录未更改"}
         }

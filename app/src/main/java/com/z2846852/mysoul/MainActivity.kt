@@ -59,6 +59,12 @@ class MainActivity : Activity() {
     private var actionSyncing = false
     private var actionSyncMessage = ""
     private var actionSyncSummary: TextView? = null
+    private var taskSyncButton: TextView? = null
+    private var taskSwipe: androidx.swiperefreshlayout.widget.SwipeRefreshLayout? = null
+    private var taskSyncing=false
+    private var taskSyncAgain=false
+    private var taskSyncMessage=""
+    private var taskConflicts:List<TodoSyncConflict> = emptyList()
     private val toolbox by lazy { TodoToolbox(this, ::openTool) }
     private var quickDraft = ""
     private var homeScroll: ListView? = null
@@ -94,7 +100,7 @@ class MainActivity : Activity() {
     }
     private fun updateAfterQuick(){
         timer.removeCallbacks(hideUndo);timer.postDelayed(hideUndo,7000)
-        refreshHome();syncActionHistory()
+        refreshHome();syncActionHistory();syncTasks()
     }
     private fun quick(entry:PlannedAction,done:Boolean){
         val task=entry.task
@@ -109,6 +115,7 @@ class MainActivity : Activity() {
             // Date-relative membership changes, not the user’s selected lane or query.
             refreshHome()
         }
+        if(ready&&screen==0)syncTasks()
     }
     private fun backFromBook(){
         val dest=if(toolBook)8 else 0
@@ -138,6 +145,7 @@ class MainActivity : Activity() {
         ready = true
         bootApp.uiReady()
         syncActionHistory()
+        syncTasks()
         syncCocoonMigration()
         if (entry in setOf(ThinkLastTab.BACKUP, ThinkLastTab.COMPUTER) && state == null) ThinkTabChrome.open(this, entry)
         from?.let { settings(it) }
@@ -226,6 +234,7 @@ class MainActivity : Activity() {
         txtPage?.close()
         txtPage = null
         actionSyncSummary = null
+        taskSyncButton=null;taskSwipe=null
         screen = next.takeIf { it in listOf(0, 6, 7, 8) } ?: 0
         if (screen != 6) ThinkLastTab.save(this, ThinkLastTab.main(screen))
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(colors.bg) }
@@ -253,7 +262,13 @@ class MainActivity : Activity() {
                 addHeaderView(body,null,false)
             }
             homeScroll=feed
-            root.addView(feed,LinearLayout.LayoutParams(-1,0,1f))
+            val swipe=androidx.swiperefreshlayout.widget.SwipeRefreshLayout(this).apply{
+                addView(feed);isRefreshing=taskSyncing
+                setOnChildScrollUpCallback{_,_->feed.canScrollVertically(-1)}
+                setOnRefreshListener{requestTaskSync()}
+            }
+            taskSwipe=swipe
+            root.addView(swipe,LinearLayout.LayoutParams(-1,0,1f))
             undoBar=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;root.addView(this)}
             drawUndo()
         }else if(screen==8){
@@ -344,6 +359,7 @@ class MainActivity : Activity() {
                     title.setText("");openSearch=""
                     show(0)
                     body.announceForAccessibility("已记入待办："+value)
+                    syncTasks()
                 }.onFailure { title.error="未保存，原稿保留，请重试" }
         }
         title.setOnEditorActionListener{_,action,_->if(action==android.view.inputmethod.EditorInfo.IME_ACTION_DONE){add();true}else false}
@@ -354,6 +370,7 @@ class MainActivity : Activity() {
         toolbar.addView(ui.text("待办",17f,colors.text,true),LinearLayout.LayoutParams(0,-2,1f))
         toolbar.addView(ui.ctl("搜索","搜索待办",colors.panel,colors.green){ui.search("待办",openSearch){openSearch=it;show(0)}})
         toolbar.addView(ui.ctl("行动历史 · "+data.history,"打开行动历史",colors.panel,colors.muted){historyStart=0;historyScrollY=0;showTodoHistory()})
+        if(!qaBuild)taskSyncButton=ui.ctl(taskSyncCaption(),"同步待办",colors.panel,colors.green){requestTaskSync()}.also{daily.addView(it)}
         ui.lanes(daily,actionLane){actionLane=it;show(0)}
         val total=tasks.matching(actionLane,null,openSearch,today)
         val lane=actionLane;val term=openSearch
@@ -445,12 +462,83 @@ class MainActivity : Activity() {
         editorTask=task;editorIsHistory=fromHistory
         val editor=TodoTaskEditor(this,tasks,task);editorView=editor
         editor.open(draft,
-            afterSave={clearActiveEditor();if(screen==0)refreshHome();if(fromHistory)showTodoHistory();syncActionHistory()},
+            afterSave={clearActiveEditor();if(screen==0)refreshHome();if(fromHistory)showTodoHistory();syncActionHistory();syncTasks()},
             afterCancel={clearActiveEditor();if(fromHistory)showTodoHistory()},
             deleteOpen={ val entered=editor.draft();AlertDialog.Builder(this).setTitle("删除本机待办？").setMessage("已归档的行动历史不会删除。")
                 .setNegativeButton("取消"){_,_->editTask(task,fromHistory,entered)}.setOnCancelListener{editTask(task,fromHistory,entered)}.setPositiveButton("删除"){_,_->
-                    clearActiveEditor();runCatching{tasks.removeOpen(task.id,task)}.onFailure{toast("行动已变动，未删除")};if(screen==0)refreshHome()
+                    clearActiveEditor();runCatching{tasks.removeOpen(task.id,task)}.onFailure{toast("行动已变动，未删除")};if(screen==0)refreshHome();syncTasks()
                 }.show() })
+    }
+
+    private fun taskSyncEnabled()=prefs.getBoolean(TodoSyncProtocol.OPT_IN,false)
+    private fun taskSyncCaption()=when{
+        qaBuild->"QA：待办仅本机"
+        !taskSyncEnabled()->"开启待办同步"
+        token.isBlank()->"同步待办 · 未配置私仓"
+        taskSyncing->"同步待办 · 正在同步"
+        taskConflicts.isNotEmpty()->"待办冲突 · "+taskConflicts.size+" 条，点击处理"
+        taskSyncMessage.isNotBlank()->"同步待办 · "+taskSyncMessage
+        else->"同步待办"
+    }
+    private fun updateTaskSyncUi(){
+        taskSyncButton?.text=taskSyncCaption()
+        taskSwipe?.isRefreshing=taskSyncing
+    }
+    private fun requestTaskSync(){
+        when{
+            qaBuild->{taskSwipe?.isRefreshing=false;toast("QA 版仅使用本机")}
+            !taskSyncEnabled()->{taskSwipe?.isRefreshing=false;configureTaskSync()}
+            token.isBlank()->{taskSwipe?.isRefreshing=false;settings()}
+            taskConflicts.isNotEmpty()->{taskSwipe?.isRefreshing=false;showTaskSyncConflict()}
+            else->syncTasks()
+        }
+    }
+    private fun configureTaskSync(){
+        if(qaBuild){toast("QA 版不会访问个人仓库");return}
+        val enabled=taskSyncEnabled()
+        AlertDialog.Builder(this).setTitle(if(enabled)"关闭待办双向同步？" else "开启待办双向同步？")
+            .setMessage(if(enabled)"暂停同步，不删除设备或云端清单。" else "待办标题、备注、计划日期、完成状态及删除记录将与私有 My Diary 双向合并；两端同时修改同一条时需要你选择。日记正文不受影响。")
+            .setNegativeButton("取消",null).setPositiveButton(if(enabled)"关闭" else "开启"){_,_->
+                if(!prefs.edit().putBoolean(TodoSyncProtocol.OPT_IN,!enabled).commit()){toast("未能保存设置");return@setPositiveButton}
+                taskConflicts=emptyList();taskSyncMessage="";updateTaskSyncUi()
+                if(!enabled){if(token.isBlank())settings() else syncTasks()}
+            }.show()
+    }
+    private fun showTaskSyncConflict(){
+        val item=taskConflicts.firstOrNull()?:return
+        fun detail(r:TodoSyncRecord?):String{
+            val t=r?.task?:return "已删除"
+            return t.title+"\n"+t.status.label+" · "+ActionPlan.caption(r?.day,java.time.LocalDate.now())+
+                if(t.note.isBlank())"" else "\n"+t.note
+        }
+        fun resolve(useCloud:Boolean){
+            runCatching{tasks.resolveSyncConflict(item,useCloud)}.onFailure{toast("本机有新修改，请重新同步")}
+            taskConflicts=emptyList();if(screen==0)refreshHome();syncTasks()
+        }
+        AlertDialog.Builder(this).setTitle("同一条待办两端均有修改")
+            .setMessage("本机\n"+detail(item.local)+"\n\n云端\n"+detail(item.cloud)+"\n\n选择要保留的版本，取消则两端均不改变。")
+            .setNegativeButton("稍后",null).setNeutralButton("保留本机"){_,_->resolve(false)}
+            .setPositiveButton("保留云端"){_,_->resolve(true)}.show()
+    }
+    private fun syncTasks(){
+        val credentials=token
+        if(qaBuild || !taskSyncEnabled() || credentials.isBlank()){updateTaskSyncUi();return}
+        if(taskSyncing){taskSyncAgain=true;return}
+        taskSyncing=true;taskSyncMessage="";updateTaskSyncUi()
+        executor.execute{
+            val result=runCatching{TodoTaskCloud(applicationContext,credentials).sync(tasks){taskSyncEnabled()&&credentials==token}}
+            runOnUiThread{
+                taskSyncing=false
+                if(isDestroyed||isFinishing)return@runOnUiThread
+                taskConflicts=result.getOrDefault(emptyList())
+                taskSyncMessage=if(result.isSuccess)"已同步" else "未确认，点击重试"
+                if(screen==0 && editorView==null && quickDraft.isBlank() && taskConflicts.isEmpty() && result.isSuccess)refreshHome()
+                if(todoHistory?.isShowing==true && editorView==null && result.isSuccess)showTodoHistory()
+                updateTaskSyncUi()
+                val repeat=taskSyncAgain;taskSyncAgain=false
+                if(repeat && result.isSuccess && taskConflicts.isEmpty())syncTasks()
+            }
+        }
     }
 
     private fun actionArchiveEnabled() = prefs.getBoolean("todo_action_history_opt_in_v1", false)
@@ -664,6 +752,7 @@ class MainActivity : Activity() {
             dialog?.dismiss()
             configureActionHistory()
         }
+        button(panel, if(taskSyncEnabled())"关闭待办双向同步" else "开启待办双向同步"){dialog?.dismiss();configureTaskSync()}
         label(panel, "私有 My Diary", 18f)
         label(panel, "TXT 和心愿使用原私有资料路径。Todo 不读取 Think 的凭据，需单独授权；本机待办不用登录。")
         val pat = EditText(this).apply {
@@ -691,7 +780,7 @@ class MainActivity : Activity() {
         d.show()
         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val value = pat.text.toString().trim()
-            if (value.isEmpty() || saveCredential(value)) { d.dismiss(); show(screen); syncActionHistory() }
+            if (value.isEmpty() || saveCredential(value)) { d.dismiss(); show(screen); syncActionHistory(); syncTasks() }
         }
     }
 

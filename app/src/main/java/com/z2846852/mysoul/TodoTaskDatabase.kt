@@ -28,7 +28,7 @@ internal class TodoTaskStore(context:Context) {
             })
         }
     }
-    private class Helper(val ctx:Context):SQLiteOpenHelper(ctx,"todo-actions.db",null,2) {
+    private class Helper(val ctx:Context):SQLiteOpenHelper(ctx,"todo-actions.db",null,3) {
         override fun onCreate(db:SQLiteDatabase) {
             db.execSQL("CREATE TABLE tasks(seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT NOT NULL UNIQUE,status TEXT NOT NULL,changed INTEGER NOT NULL,payload TEXT NOT NULL,title_text TEXT NOT NULL DEFAULT '',note_text TEXT NOT NULL DEFAULT '',plan_day TEXT)")
             db.execSQL("CREATE INDEX task_plan ON tasks(status,plan_day,seq)")
@@ -36,6 +36,7 @@ internal class TodoTaskStore(context:Context) {
             db.execSQL("CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT,eid TEXT NOT NULL UNIQUE,task_id TEXT NOT NULL,payload TEXT NOT NULL,sent INTEGER NOT NULL)")
             db.execSQL("CREATE INDEX outbox_order ON events(sent,seq)")
             db.execSQL("CREATE INDEX outbox_task ON events(task_id,sent)")
+            createSyncBase(db)
             // SQLiteOpenHelper creates the tables, migrates and stamps the version in ONE transaction.
             // Keep the pre-upgrade preference intact as a recovery snapshot. Never use it after successful migration.
             val raw=ctx.getSharedPreferences("soul",Context.MODE_PRIVATE).getString("todo_local_tasks_v1",null) ?: return
@@ -44,7 +45,8 @@ internal class TodoTaskStore(context:Context) {
             old.pending.forEach { appendEvent(db,it) }
         }
         override fun onUpgrade(db:SQLiteDatabase,old:Int,new:Int) {
-            require(old == 1 && new == 2)
+            require(old in 1..2 && new == 3)
+            if(old == 1){
             db.execSQL("ALTER TABLE tasks ADD COLUMN title_text TEXT NOT NULL DEFAULT ''")
             db.execSQL("ALTER TABLE tasks ADD COLUMN note_text TEXT NOT NULL DEFAULT ''")
             db.execSQL("ALTER TABLE tasks ADD COLUMN plan_day TEXT")
@@ -61,6 +63,11 @@ internal class TodoTaskStore(context:Context) {
                 }
                 after = batch.last().first
             }
+            }
+            createSyncBase(db)
+        }
+        private fun createSyncBase(db:SQLiteDatabase){
+            db.execSQL("CREATE TABLE task_sync_base(id TEXT PRIMARY KEY NOT NULL,payload TEXT NOT NULL)")
         }
     }
     private val helper=helper(context)
@@ -170,6 +177,60 @@ internal class TodoTaskStore(context:Context) {
             check(d.update("tasks",values(next).apply { if(next.status!=TodoStatus.OPEN)putNull("plan_day") },"id=?",arrayOf(id))==1)
             result.pending.forEach{appendEvent(d,it)}
         }
+    }
+    /** Baseline and current state are read together, independent of result-snapshot queue. */
+    private fun syncSnapshot(d:SQLiteDatabase):TodoSyncSnapshot{
+        val live=d.rawQuery("SELECT id,payload,plan_day FROM tasks",null).use{c->
+            buildMap{while(c.moveToNext()){
+                val id=c.getString(0);val r=TodoSyncRecord(TodoTaskList.task(JSONObject(c.getString(1))),c.getString(2))
+                TodoSyncProtocol.validate(id,r);put(id,r)
+            }}
+        }
+        val base=d.rawQuery("SELECT id,payload FROM task_sync_base",null).use{c->
+            buildMap{while(c.moveToNext()){
+                val (id,r)=TodoSyncProtocol.parseRow(JSONObject(c.getString(1)));check(id==c.getString(0));put(id,r)
+            }}
+        }
+        return TodoSyncSnapshot(live,base)
+    }
+    fun syncSnapshot():TodoSyncSnapshot=transaction(::syncSnapshot)
+    private fun remember(d:SQLiteDatabase,id:String,r:TodoSyncRecord){
+        d.insertWithOnConflict("task_sync_base",null,ContentValues().apply{
+            put("id",id);put("payload",TodoSyncProtocol.row(id,r).toString())
+        },SQLiteDatabase.CONFLICT_REPLACE).also{check(it!=-1L)}
+    }
+    private fun applyCloud(d:SQLiteDatabase,id:String,r:TodoSyncRecord){
+        TodoSyncProtocol.validate(id,r)
+        val t=r.task
+        if(t==null){d.delete("tasks","id=?",arrayOf(id));return}
+        if(find(d,id)==null)appendTask(d,t)
+        val v=values(t).apply{if(r.day==null)putNull("plan_day")else put("plan_day",r.day)}
+        check(d.update("tasks",v,"id=?",arrayOf(id))==1)
+        // A state import must never fabricate an action-result event or erase existing events.
+    }
+    fun acceptSync(before:TodoSyncSnapshot,merged:Map<String,TodoSyncRecord>)=transaction{d->
+        val current=syncSnapshot(d)
+        check(current.base==before.base){"同步基线已变化"}
+        for((id,r) in merged){
+            val expected=TodoSyncProtocol.local(before,id)
+            val actual=TodoSyncProtocol.local(current,id)
+            when{
+                actual==expected || actual==r->{
+                    if(actual!=r)applyCloud(d,id,r)
+                    remember(d,id,r)
+                }
+                // An editor saved during network I/O. A previously uploaded value can be
+                // acknowledged; a simultaneous cloud edit must remain a conflict next time.
+                r==expected->remember(d,id,r)
+            }
+        }
+    }
+    fun resolveSyncConflict(conflict:TodoSyncConflict,useCloud:Boolean)=transaction{d->
+        val current=syncSnapshot(d)
+        check(current.base[conflict.id]==conflict.base &&
+            TodoSyncProtocol.local(current,conflict.id)==conflict.local){"行动已被修改"}
+        if(useCloud)applyCloud(d,conflict.id,conflict.cloud)
+        remember(d,conflict.id,conflict.cloud)
     }
     fun acknowledge(id:String) {db.update("events",ContentValues().apply{put("sent",1)},"eid=? AND sent=0",arrayOf(id))}
     fun removeOpen(id:String,expected:TodoTask?=null)=transaction {d->
