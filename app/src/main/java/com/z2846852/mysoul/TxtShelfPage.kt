@@ -23,11 +23,14 @@ internal class TxtShelfPage(
     private val source: TxtSource?,
     private val worker: ExecutorService,
     private val settings: () -> Unit,
-    private val home: (() -> Unit)? = null
+    private val home: (() -> Unit)? = null,
+    private val feedbackToken: () -> String = { "" }
 ) {
     private val colors = SoulColors
     private val accents = listOf(colors.purple, colors.green, colors.amber, colors.blue, colors.red)
     private val appearance = DiaryPageAppearance(activity.getSharedPreferences("soul", Activity.MODE_PRIVATE))
+    private val feedback = TxtFeedbackStore(activity.applicationContext)
+    private var feedbackSyncing = false
     private var version = 0
     private var request: Future<*>? = null
     private var swipe: SwipeRefreshLayout? = null
@@ -249,6 +252,9 @@ internal class TxtShelfPage(
                     else "共 ${books.size} 本 · 读过的书会在这里记住位置。",14,colors.muted))
         }
         list.addView(hero, size().apply { bottomMargin = dp(10) })
+        val syncButton=action(syncCaption(), "同步 TXT 评分") {}
+        syncButton.setOnClickListener { syncFeedback { syncButton.text=syncCaption() } }
+        list.addView(syncButton)
         if (books.isEmpty()) return
         val search = android.widget.EditText(activity).apply {
             isSingleLine=true; hint="搜书名或简介"; contentDescription=hint
@@ -345,7 +351,87 @@ internal class TxtShelfPage(
         },size(-1,-2,1f))
         val progress=if(state==ReadingDesk.Filter.ACTIVE) "读到第 ${ReadingDesk.index(item,mark)+1} 章" else "${item.chapters.size} 章"
         card.addView(text(progress,12,accent).apply { setPadding(0,dp(12),0,0) })
+        feedback.latest(item.id,null)?.let{ card.addView(text("评分 "+it.score+"/10",12,colors.green)) }
         return card
+    }
+
+    private fun syncCaption():String {
+        val n=feedback.pending().size
+        return if(n==0) "评分已同步或暂无评分" else "同步评分 · $n 条待同步"
+    }
+    private fun syncFeedback(done:()->Unit = {}) {
+        if(feedbackSyncing)return
+        val pending=feedback.pending()
+        if(pending.isEmpty()){Toast.makeText(activity,"暂无待同步评分",Toast.LENGTH_SHORT).show();return}
+        val token=feedbackToken()
+        if(token.isBlank() || activity.packageName.endsWith(".qa")){
+            Toast.makeText(activity,"评分已保存本机；连接正式私仓后可再同步",Toast.LENGTH_LONG).show();return
+        }
+        feedbackSyncing=true
+        worker.execute {
+            val count=runCatching{
+                val cloud=TodoHistoryCloud(activity.applicationContext,token)
+                var saved=0
+                for(event in pending){
+                    if(feedbackToken()!=token)break
+                    cloud.appendFeedback(event)
+                    if(!feedback.sent(event))break
+                    saved++
+                }
+                saved
+            }.getOrDefault(0)
+            activity.runOnUiThread {
+                feedbackSyncing=false
+                if(!activity.isDestroyed){
+                    Toast.makeText(activity,"已同步 "+count+" 条，剩余 "+feedback.pending().size+" 条",Toast.LENGTH_LONG).show()
+                    done()
+                }
+            }
+        }
+    }
+    private fun ratingAction(item:TxtBook,chapter:TxtChapter?):TextView {
+        fun caption():String{
+            val label=if(chapter==null)"全书评分" else "本章评分"
+            return feedback.latest(item.id,chapter?.path)?.let{label+" · "+it.score+"/10"} ?: (label+" · 未评分")
+        }
+        val button=action(caption(),if(chapter==null)"给全书评分" else "给本章评分"){}
+        button.setOnClickListener {
+            val snapshot=shelf?:return@setOnClickListener
+            val previous=feedback.latest(item.id,chapter?.path)
+            val content=column().apply{padded(this,16)}
+            content.addView(text("0–10 分 · 可以重复评价，旧评价保留",13,colors.muted))
+            val score=android.widget.Spinner(activity).apply{
+                adapter=android.widget.ArrayAdapter(activity,android.R.layout.simple_spinner_dropdown_item,listOf("请选择评分")+(0..10).map{it.toString()+" 分"})
+                setSelection(previous?.score?.plus(1)?:0)
+                contentDescription="评分"
+            }
+            content.addView(score)
+            fun field(hint:String,value:String)=android.widget.EditText(activity).apply{
+                this.hint=hint;setText(value);minLines=2;maxLines=5;textSize=15f
+                inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                filters=arrayOf(android.text.InputFilter.LengthFilter(1000))
+            }
+            val like=field("喜欢的地方（选填）",previous?.liked.orEmpty())
+            val improve=field("不喜欢 / 希望 AI 怎样改进（选填）",previous?.improve.orEmpty())
+            content.addView(like);content.addView(improve)
+            val wrap=ScrollView(activity).apply{addView(content)}
+            val dialog=android.app.AlertDialog.Builder(activity).setTitle(chapter?.title?:item.title)
+                .setView(wrap).setNegativeButton("取消",null)
+                .setNeutralButton("同步待传评分"){_,_->syncFeedback()}
+                .setPositiveButton("保存并同步",null).create()
+            dialog.setOnShowListener{
+                dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+                    if(score.selectedItemPosition==0){Toast.makeText(activity,"请先选择评分",Toast.LENGTH_SHORT).show();return@setOnClickListener}
+                    val event=runCatching{TxtFeedback.create(snapshot,item,chapter,score.selectedItemPosition-1,like.text.toString(),improve.text.toString())}.getOrNull()
+                    if(event==null || !feedback.save(event)){
+                        Toast.makeText(activity,"保存失败，内容未关闭，请重试",Toast.LENGTH_LONG).show();return@setOnClickListener
+                    }
+                    button.text=caption();dialog.dismiss();syncFeedback()
+                }
+            }
+            dialog.show()
+        }
+        return button
     }
 
     private fun startReading(chapter: TxtChapter) {
@@ -386,6 +472,7 @@ internal class TxtShelfPage(
             }
             controls.addView(readButton,size().apply { topMargin = dp(10) })
         }
+        controls.addView(ratingAction(item,null))
         page(item.title,"返回书架",belowTitle = controls)
 
         val description = column()
@@ -473,6 +560,7 @@ internal class TxtShelfPage(
             page(title,"返回书籍详情",action("Aa","阅读与字体设置") { appearance.settings(activity) { style() } },reader = true)
             list.addView(heading,size().apply { bottomMargin = dp(16) })
             list.addView(content)
+            list.addView(ratingAction(current,chapter),size().apply { topMargin=dp(16) })
             val i=current.chapters.indexOf(chapter)
             val prev = current.chapters.getOrNull(i-1)
             val next = current.chapters.getOrNull(i+1)

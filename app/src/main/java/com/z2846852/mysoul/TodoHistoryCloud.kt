@@ -56,19 +56,28 @@ internal class TodoHistoryCloud(context: Context, private val token: String) {
     }
 
     fun append(result: TodoResult) {
+        require(ArchivePath.validId(result.id) && ArchivePath.validId(result.task.id))
+        appendRecord(result.path, result.wire().toByteArray(Charsets.UTF_8), "data: append an action history record")
+    }
+
+    fun appendFeedback(event: TxtFeedback) = appendRecord(event.path, event.wire().toByteArray(Charsets.UTF_8), "data: append TXT reading feedback")
+
+    private fun appendRecord(path: String, desired: ByteArray, message: String) {
+        require(desired.size in 1..16_000)
         val fixed = branch
         require(checkedBranch() == fixed)
         val ref = URLEncoder.encode(fixed, "UTF-8")
-        TodoHistoryLedger.append(result, { path ->
+        val read: (String) -> ByteArray? = { path ->
             val file = try {
                 client.getJson("/contents/" + path + "?ref=" + ref, token, 32_000)
             } catch (error: GitHubClient.HttpError) {
                 if (error.status == 404) null else throw error
             }
             file?.let { TodoHistoryLedger.decoded(path, it) }
-        }, { path, bytes ->
+        }
+        val create: (String, ByteArray) -> Int = { path, bytes ->
             require(checkedBranch() == fixed)
-            val content = JSONObject().put("message", "data: append an action history record")
+            val content = JSONObject().put("message", message)
                 .put("branch", fixed).put("content", Base64.getEncoder().encodeToString(bytes))
                 .toString().toByteArray(Charsets.UTF_8)
             val conn = (URL(client.repositoryUrl + "/contents/" + path).openConnection() as HttpURLConnection).apply {
@@ -90,6 +99,11 @@ internal class TodoHistoryCloud(context: Context, private val token: String) {
             } finally {
                 conn.disconnect()
             }
-        })
+        }
+        val before = read(path)
+        if (before != null) { require(before.contentEquals(desired)); return }
+        val status = create(path, desired)
+        if (status !in listOf(201, 409, 422)) throw IOException("Private record write rejected")
+        require(read(path)?.contentEquals(desired) == true)
     }
 }

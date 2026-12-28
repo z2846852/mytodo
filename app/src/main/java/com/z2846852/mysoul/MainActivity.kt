@@ -287,7 +287,7 @@ class MainActivity : Activity() {
             7 -> {
                 if (token.isNotBlank() && txtSource == null)
                     txtSource = DiaryRemote(applicationContext, token, bootApp.txtShelfCache.session())
-                txtPage = TxtShelfPage(this, body, nav, txtSource, txtWorker, { settings() }, { backFromBook() }).also { it.open() }
+                txtPage = TxtShelfPage(this, body, nav, txtSource, txtWorker, { settings() }, { backFromBook() }, { token }).also { it.open() }
             }
             8 -> {
                 TodoDesign.mast(this, body, "MY TODO   /   工具", "工具箱", "找一个工具，或把常用的固定下来。")
