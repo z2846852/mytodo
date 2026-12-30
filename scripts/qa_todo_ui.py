@@ -10,8 +10,7 @@ from xml.etree import ElementTree as ET
 PKG = "com.z2846852.mytodo.qa"
 COMPONENT = PKG + "/com.z2846852.mysoul.MainActivity"
 SERIAL = "emulator-5554"
-OUT = Path(sys.argv[1])
-OUT.mkdir(parents=True, exist_ok=True)
+OUT = Path(sys.argv[1]) if len(sys.argv)>1 else Path("ui-evidence")
 
 
 def adb(*args, **kw):
@@ -20,6 +19,7 @@ def adb(*args, **kw):
 
 
 def verify_device():
+    OUT.mkdir(parents=True, exist_ok=True)
     assert adb("shell", "getprop", "ro.kernel.qemu").strip() == b"1", "Emulator required"
     assert b"package:" in adb("shell", "pm", "path", PKG), "QA application missing"
     # CI also uses a one-off signing certificate. Do not operate on an everyday emulator.
@@ -57,12 +57,13 @@ def bounds(node):
     return tuple(map(int, re.findall(r"-?\d+", node.get("bounds", ""))))
 
 
-def find(nodes, words, attr=None, prefix=False, contains=False):
+def find(nodes, words, attr=None, prefix=False, contains=False, *, enabled_only=False):
+    """Presence includes disabled controls; only interactions require an enabled match."""
     if isinstance(words, str):
         words = [words]
     for word in words:
         for node in nodes:
-            if node.get("enabled") == "false":
+            if enabled_only and node.get("enabled") == "false":
                 continue
             attrs = [attr] if attr else ["text", "content-desc"]
             for a in attrs:
@@ -72,12 +73,12 @@ def find(nodes, words, attr=None, prefix=False, contains=False):
     return None
 
 
-def seek(words, attr=None, prefix=False, contains=False, scroll=False):
+def seek(words, attr=None, prefix=False, contains=False, scroll=False, *, enabled_only=False):
     direction = 1
     visited = set()
     for attempt in range(13 if scroll else 5):
         nodes = dump()
-        node = find(nodes, words, attr, prefix, contains)
+        node = find(nodes, words, attr, prefix, contains, enabled_only=enabled_only)
         if node is not None:
             return node
         if scroll and attempt:
@@ -110,7 +111,7 @@ def tap_node(node):
 
 
 def tap(words, attr=None, prefix=False, contains=False, scroll=False):
-    tap_node(seek(words, attr, prefix, contains, scroll))
+    tap_node(seek(words, attr, prefix, contains, scroll, enabled_only=True))
 
 
 def screenshot(name):
