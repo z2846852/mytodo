@@ -79,6 +79,7 @@ class ReadingJourneyInstrumentation : Instrumentation() {
                 }
             }
             await("foreground activity"){activity.hasWindowFocus()}
+            QuickCaptureImeCheck.run(this,activity)
             HomeDayRolloverCheck.run(this,activity)
             mount()
             await("books"){element("合成书乙")!=null}
@@ -99,7 +100,7 @@ class ReadingJourneyInstrumentation : Instrumentation() {
             await("restored scroll"){ element("标记读完")!=null && descendants(body).filterIsInstance<ScrollView>().first().scrollY>0 }
             tap("标记读完");tap("读完书籍")
             await("explicit completion"){element("读完 · 1 本")!=null && element("合成书乙")==null}
-            result.putString("stream","PASS: query, synopsis, outline, next chapter, scroll, restart, finish, and resume across days without losing the chosen filter/search.")
+            result.putString("stream","PASS: query, synopsis, outline, next chapter, scroll, restart, finish, resume across days without losing the chosen filter/search, and IME Done saves exactly once.")
         } catch (e:Throwable) {
             result.putString("stream","FAIL: "+e.stackTraceToString())
         } finally { runCatching { close?.invoke() };executor.shutdownNow() }
