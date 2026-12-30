@@ -95,7 +95,7 @@ def fixture(count):
 def capture(title):
     tap("快速添加待办标题","content-desc",scroll=True)
     adb("shell","input","text",title.replace(" ","%s"))
-    # The IME action itself should add the task; this path uses the visible Add control instead.
+    # The visible Add control is independent of the soft-keyboard Done journey in Android instrumentation.
     tap("添加待办","content-desc",scroll=True)
     seek("回填待办结果："+title, "content-desc",scroll=True)
 

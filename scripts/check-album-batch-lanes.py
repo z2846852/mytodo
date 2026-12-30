@@ -49,14 +49,9 @@ with local:
 assert state("b.id=?", "picked-test")[8] == 5
 assert state("b.id=?", "prior-full") == previous
 assert local.execute("SELECT * FROM item WHERE batch='prior-full'").fetchall() == old
-with local:
-    count = local.execute("DELETE FROM batch WHERE id=? AND scope=?", ("prior-full", trial)).rowcount
-    assert count == 0
-    assert local.execute("DELETE FROM batch WHERE id=? AND scope=?", ("picked-test", trial)).rowcount == 1
-    local.execute("DELETE FROM item WHERE batch=?", ("picked-test",))
-assert state("b.scope<>?", trial) == previous and state("b.scope=?", trial) is None
-assert local.execute("SELECT * FROM item WHERE batch='prior-full'").fetchall() == old
-print("PASS: existing schema, paused full batch and 16983-byte checkpoint unchanged by a 5-photo trial")
+# This host script exercises the schema and read queries, not the Android transaction.
+# IngestDiscardTest calls the actual store against native SQLite for the destructive path.
+print("PASS: synthetic full checkpoint remains unchanged during trial schema/query checks")
 
 # A deliberately paused batch is durable before the OS cancellation. A restarted
 # owner sees it as inactive, and a stale runner cannot overwrite it.

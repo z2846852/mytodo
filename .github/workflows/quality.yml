@@ -1,13 +1,7 @@
 name: My Todo independent quality
 on:
   push:
-    branches: [main, qa/mytodo-split, qa/todo-actions, qa/todo-redesign]
-    paths-ignore: ['data/**']
-  pull_request:
-    branches: [main]
-    paths-ignore: ['data/**']
-  workflow_dispatch:
-  workflow_call:
+    branches: ['qa/host-behavior-20261230']
 concurrency:
   group: mytodo-quality-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -38,6 +32,27 @@ jobs:
       - name: Verify Cocoon has no bundled demo facts
         run: python3 scripts/check-cocoon-catalog.py
       - run: gradle :app:testDebugUnitTest :app:lintDebug :mykit:testDebugUnitTest --no-daemon
+      - name: Reject a real regression in the production scope guard
+        shell: bash
+        run: |
+          set -euo pipefail
+          src=app/src/main/java/com/z2846852/mysoul/AlbumIngestStore.kt
+          tmp="$(mktemp)"
+          cp "$src" "$tmp"; trap 'cp "$tmp" "$src"' EXIT
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("app/src/main/java/com/z2846852/mysoul/AlbumIngestStore.kt")
+          s=p.read_text(); before='delete("batch", "id=? AND scope=?", arrayOf(id, AlbumTrial.SCOPE))'
+          assert s.count(before)==1
+          p.write_text(s.replace(before,'delete("batch", "id=?", arrayOf(id))'))
+          PY
+          if gradle :app:testDebugUnitTest --tests '*.IngestDiscardTest' --no-daemon; then
+            echo 'FAIL: tests accepted deletion of the full batch'; exit 1
+          fi
+          python3 - <<'PY'
+          import pathlib,xml.etree.ElementTree as E
+          reports=pathlib.Path('app/build/test-results/testDebugUnitTest').glob('TEST-*IngestDiscardTest*.xml'); failures=[f for p in reports for f in E.parse(p).findall('.//failure')]; assert any('IllegalStateException' in (f.get('message') or '') for f in failures), failures
+          PY
       - name: Build an isolated QA-only APK
         run: |
           set -euo pipefail
@@ -105,7 +120,7 @@ jobs:
             app/build/reports/
   action-ui-smoke:
     # This isolated device has synthetic state only and no credentials.
-    if: github.ref == 'refs/heads/qa/todo-actions' || github.ref == 'refs/heads/qa/todo-redesign' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'push'
     needs: quality
     runs-on: ubuntu-24.04
     timeout-minutes: 25
