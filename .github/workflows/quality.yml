@@ -1,13 +1,18 @@
 name: My Todo independent quality
 on:
   push:
-    branches: [main, qa/mytodo-split, qa/todo-actions, qa/todo-redesign]
+    branches: [qa/mytodo-split, qa/todo-actions, qa/todo-redesign]
     paths-ignore: ['data/**']
   pull_request:
     branches: [main]
     paths-ignore: ['data/**']
   workflow_dispatch:
   workflow_call:
+    inputs:
+      has_signed_trial:
+        type: boolean
+        required: false
+        default: false
 concurrency:
   group: mytodo-quality-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -18,6 +23,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Fetch the signed package from the producing run
+        if: inputs.has_signed_trial
+        uses: actions/download-artifact@v4
+        with:
+          name: signed-trial
+          path: ${{ runner.temp }}/signed-trial
+      - name: Bind quality evidence to the actual trial APK and checked-out source
+        if: inputs.has_signed_trial
+        env:
+          EXPECT_RUN: ${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/signed-trial"
+          mapfile -t receipt < trial-receipt.txt
+          head="$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)"
+          digest="$(sha256sum MyTodo-release.apk | cut -d' ' -f1)"
+          [[ "${#receipt[@]}" == 3 && "${receipt[0]}" == "$head" && "${receipt[1]}" == "$EXPECT_RUN" && "${receipt[2]}" == "$digest" ]]
+          printf '### 出包后验证\n源码 `%s` · 产包 run `%s` · APK SHA-256 `%s`。本任务验证同源码行为；未声称真机验收。\n' "$head" "$EXPECT_RUN" "$digest" >> "$GITHUB_STEP_SUMMARY"
       - name: Verify exact pinned MyKit files before testing
         run: python3 quality/mykit/check_snapshot.py --require-legacy update --require-legacy calendar
       - uses: actions/setup-java@v4
@@ -35,9 +59,13 @@ jobs:
           fi
       - name: Verify installed version update UX contract
         run: python3 vendor/mykit/scripts/check_update_version_contract.py --updater vendor/mykit/mykit/src/main/java/com/z2846852/mykit/UpdateManager.kt --host app/src/main/java/com/z2846852/mysoul/MainActivity.kt
+      - name: Exercise visible and disabled controls using synthetic UI trees
+        run: python3 scripts/test_qa_todo_ui.py
       - name: Verify Cocoon has no bundled demo facts
         run: python3 scripts/check-cocoon-catalog.py
-      - run: gradle :app:testDebugUnitTest :app:lintDebug :mykit:testDebugUnitTest --no-daemon
+      - name: Run app and Kit behavior tests and lint
+        id: unit_checks
+        run: gradle :app:testDebugUnitTest :app:lintDebug :mykit:testDebugUnitTest --no-daemon
       - name: Build an isolated QA-only APK
         run: |
           set -euo pipefail
@@ -96,11 +124,38 @@ jobs:
             MyTodo-QA-Tests.apk
           retention-days: 7
           if-no-files-found: error
+      - name: Verify actual host and Kit JUnit evidence
+        if: always() && !cancelled()
+        env:
+          UNIT_OUTCOME: ${{ steps.unit_checks.outcome }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GITHUB_SHA="$(git rev-parse HEAD)"
+          reporter=vendor/mykit/scripts/test_report.py
+          out=quality-evidence
+          python3 "$reporter" app/build/test-results/testDebugUnitTest --require-suite "com.z2846852.mysoul.ActionPlanTest" --output "$out/app.json" --step-outcome "$UNIT_OUTCOME"
+          python3 "$reporter" vendor/mykit/mykit/build/test-results/testDebugUnitTest --require-suite com.z2846852.mykit.UpdateConfigTest --output "$out/kit.json" --step-outcome "$UNIT_OUTCOME"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          ok = True
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              for scope in ("app", "kit"):
+                  data = json.loads(Path(f"quality-evidence/{scope}.json").read_text(encoding="utf-8"))
+                  ok &= data["status"] == "passed" and data["source_commit"] == os.environ["GITHUB_SHA"]
+                  counts = data["counts"]
+                  summary.write(f"{scope}: **{data['status']}** · {counts['passed']} passed, {counts['skipped']} skipped, {counts['failed']} failed\n\n")
+          raise SystemExit(0 if ok else 1)
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: quality-reports
+          if-no-files-found: error
           path: |
+            quality-evidence/
+            vendor/mykit/mykit/build/test-results/
             app/build/test-results/
             app/build/reports/
   action-ui-smoke:
