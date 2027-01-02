@@ -15,12 +15,13 @@ internal class TodoTaskCloud(context:Context,private val token:String){
     private fun branch()=TodoHistoryLedger.privateBranch(client.repositoryInfo(token))
     private val fixed by lazy{branch()}
     private data class State(val sha:String?,val records:Map<String,TodoSyncRecord>)
-    private fun read():State{
-        require(branch()==fixed)
+    private fun read(enabled:()->Boolean):State{
+        require(enabled() && branch()==fixed && enabled())
         val ref=URLEncoder.encode(fixed,"UTF-8")
         val row=try{
             client.getJson("/contents/"+TodoSyncProtocol.PATH+"?ref="+ref,token,2_000_000)
-        }catch(e:GitHubClient.HttpError){if(e.status==404)return State(null,emptyMap());throw e}
+        }catch(e:GitHubClient.HttpError){if(e.status==404 && enabled())return State(null,emptyMap());throw e}
+        require(enabled())
         require(row.getString("path")==TodoSyncProtocol.PATH && row.getString("type")=="file" &&
             row.getString("encoding")=="base64" && !row.has("target") && !row.has("submodule_git_url"))
         val sha=row.getString("sha");require(sha.matches(Regex("[a-f0-9]{40}")))
@@ -45,16 +46,18 @@ internal class TodoTaskCloud(context:Context,private val token:String){
             setFixedLengthStreamingMode(payload.size)
         }
         try{
+            require(enabled())
             conn.outputStream.use{it.write(payload)}
             if(conn.responseCode !in listOf(200,201))throw IOException("清单版本已变化或网络写入失败，请重试")
         }finally{conn.disconnect()}
         // Canonical semantic readback; concurrent edits invalidate acknowledgement rather than losing either copy.
-        require(read().records==records){"云端已变化，请重试"}
+        require(read(enabled).records==records){"云端已变化，请重试"}
     }
     fun sync(store:TodoTaskStore,enabled:()->Boolean):List<TodoSyncConflict> = synchronized(TodoTaskCloud::class.java){
         require(enabled())
         val snap=store.syncSnapshot()
-        val remote=read()
+        val remote=read(enabled)
+        require(enabled())
         val plan=TodoSyncProtocol.merge(snap,remote.records)
         if(plan.conflicts.isNotEmpty())return@synchronized plan.conflicts
         if(plan.records!=remote.records)write(remote,plan.records,enabled)

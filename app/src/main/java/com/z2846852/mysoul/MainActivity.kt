@@ -39,6 +39,8 @@ class MainActivity : Activity() {
     private val tasks by lazy { TodoTaskStore(this) }
     private val executor = Executors.newSingleThreadExecutor()
     private val txtWorker = Executors.newSingleThreadExecutor()
+    // The home sync must not queue behind uploads, migration or history archive.
+    private val taskWorker = Executors.newSingleThreadExecutor()
     private val bootApp get() = application as ThinkApp
     private lateinit var body: LinearLayout
     private var screen = 0
@@ -61,8 +63,10 @@ class MainActivity : Activity() {
     private var actionSyncSummary: TextView? = null
     private var taskSyncButton: TextView? = null
     private var taskSwipe: androidx.swiperefreshlayout.widget.SwipeRefreshLayout? = null
-    private var taskSyncing=false
-    private var taskSyncAgain=false
+    private val taskSyncRun=TodoSyncRun()
+    private var taskSyncSlow=false
+    private var taskSyncSlowCallback:Runnable?=null
+    private var taskSyncTimeoutCallback:Runnable?=null
     private var taskSyncMessage=""
     private var taskConflicts:List<TodoSyncConflict> = emptyList()
     private val toolbox by lazy { TodoToolbox(this, ::openTool) }
@@ -115,7 +119,7 @@ class MainActivity : Activity() {
             // Date-relative membership changes, not the user’s selected lane or query.
             refreshHome()
         }
-        if(ready&&screen==0)syncTasks()
+        if(ready&&screen==0)syncTasks(repeatIfBusy=false)
     }
     private fun backFromBook(){
         val dest=if(toolBook)8 else 0
@@ -193,6 +197,8 @@ class MainActivity : Activity() {
         txtPage?.close()
         timer.removeCallbacks(hideUndo)
         txtWorker.shutdownNow()
+        cancelTaskSync()
+        taskWorker.shutdownNow()
         executor.shutdown()
         super.onDestroy()
     }
@@ -263,9 +269,11 @@ class MainActivity : Activity() {
             }
             homeScroll=feed
             val swipe=androidx.swiperefreshlayout.widget.SwipeRefreshLayout(this).apply{
-                addView(feed);isRefreshing=taskSyncing
+                addView(feed)
+                // Network status belongs in the inline label, never over the capture field.
+                isRefreshing=false
                 setOnChildScrollUpCallback{_,_->feed.canScrollVertically(-1)}
-                setOnRefreshListener{requestTaskSync()}
+                setOnRefreshListener{isRefreshing=false;requestTaskSync()}
             }
             taskSwipe=swipe
             root.addView(swipe,LinearLayout.LayoutParams(-1,0,1f))
@@ -475,14 +483,15 @@ class MainActivity : Activity() {
         qaBuild->"QA：待办仅本机"
         !taskSyncEnabled()->"开启待办同步"
         token.isBlank()->"同步待办 · 未配置私仓"
-        taskSyncing->"同步待办 · 正在同步"
+        taskSyncRun.isBusy&&taskSyncSlow->"后台同步较慢 · 本机可继续使用"
+        taskSyncRun.isBusy->"同步待办 · 后台同步中"
         taskConflicts.isNotEmpty()->"待办冲突 · "+taskConflicts.size+" 条，点击处理"
         taskSyncMessage.isNotBlank()->"同步待办 · "+taskSyncMessage
         else->"同步待办"
     }
     private fun updateTaskSyncUi(){
         taskSyncButton?.text=taskSyncCaption()
-        taskSwipe?.isRefreshing=taskSyncing
+        taskSwipe?.isRefreshing=false
     }
     private fun requestTaskSync(){
         when{
@@ -490,7 +499,7 @@ class MainActivity : Activity() {
             !taskSyncEnabled()->{taskSwipe?.isRefreshing=false;configureTaskSync()}
             token.isBlank()->{taskSwipe?.isRefreshing=false;settings()}
             taskConflicts.isNotEmpty()->{taskSwipe?.isRefreshing=false;showTaskSyncConflict()}
-            else->syncTasks()
+            else->syncTasks(repeatIfBusy=false)
         }
     }
     private fun configureTaskSync(){
@@ -500,7 +509,7 @@ class MainActivity : Activity() {
             .setMessage(if(enabled)"暂停同步，不删除设备或云端清单。" else "待办标题、备注、计划日期、完成状态及删除记录将与私有 My Diary 双向合并；两端同时修改同一条时需要你选择。日记正文不受影响。")
             .setNegativeButton("取消",null).setPositiveButton(if(enabled)"关闭" else "开启"){_,_->
                 if(!prefs.edit().putBoolean(TodoSyncProtocol.OPT_IN,!enabled).commit()){toast("未能保存设置");return@setPositiveButton}
-                taskConflicts=emptyList();taskSyncMessage="";updateTaskSyncUi()
+                cancelTaskSync();taskConflicts=emptyList();taskSyncMessage="";updateTaskSyncUi()
                 if(!enabled){if(token.isBlank())settings() else syncTasks()}
             }.show()
     }
@@ -520,23 +529,52 @@ class MainActivity : Activity() {
             .setNegativeButton("稍后",null).setNeutralButton("保留本机"){_,_->resolve(false)}
             .setPositiveButton("保留云端"){_,_->resolve(true)}.show()
     }
-    private fun syncTasks(){
+    private fun clearTaskSyncTimers(){
+        taskSyncSlowCallback?.let{timer.removeCallbacks(it)}
+        taskSyncTimeoutCallback?.let{timer.removeCallbacks(it)}
+        taskSyncSlowCallback=null;taskSyncTimeoutCallback=null
+        taskSyncSlow=false
+    }
+    private fun cancelTaskSync(){
+        taskSyncRun.cancel()
+        clearTaskSyncTimers()
+    }
+    private fun syncTasks(repeatIfBusy:Boolean=true){
         val credentials=token
         if(qaBuild || !taskSyncEnabled() || credentials.isBlank()){updateTaskSyncUi();return}
-        if(taskSyncing){taskSyncAgain=true;return}
-        taskSyncing=true;taskSyncMessage="";updateTaskSyncUi()
-        executor.execute{
-            val result=runCatching{TodoTaskCloud(applicationContext,credentials).sync(tasks){taskSyncEnabled()&&credentials==token}}
+        val attempt=taskSyncRun.begin(repeatIfBusy)?:return
+        taskSyncMessage="";taskSyncSlow=false;updateTaskSyncUi()
+        val slow=Runnable{
+            if(taskSyncRun.isCurrent(attempt)){taskSyncSlow=true;updateTaskSyncUi()}
+        }
+        val timeout=Runnable{
+            if(taskSyncRun.isCurrent(attempt)){
+                cancelTaskSync()
+                taskSyncMessage="超时，点击重试 · 本机已保存"
+                updateTaskSyncUi()
+            }
+        }
+        taskSyncSlowCallback=slow;taskSyncTimeoutCallback=timeout
+        timer.postDelayed(slow,TodoSyncRun.SLOW_MS)
+        timer.postDelayed(timeout,TodoSyncRun.TIMEOUT_MS)
+        taskWorker.execute{
+            // Even an in-flight HTTP request may finish after timeout. Guard every
+            // phase so it cannot acknowledge or refresh against a cancelled account.
+            val result=runCatching{
+                TodoTaskCloud(applicationContext,credentials).sync(tasks){
+                    attempt.valid && taskSyncEnabled() && credentials==token
+                }
+            }
             runOnUiThread{
-                taskSyncing=false
+                val completed=taskSyncRun.finish(attempt)?:return@runOnUiThread
+                clearTaskSyncTimers()
                 if(isDestroyed||isFinishing)return@runOnUiThread
                 taskConflicts=result.getOrDefault(emptyList())
                 taskSyncMessage=if(result.isSuccess)"已同步" else "未确认，点击重试"
                 if(screen==0 && editorView==null && quickDraft.isBlank() && taskConflicts.isEmpty() && result.isSuccess)refreshHome()
                 if(todoHistory?.isShowing==true && editorView==null && result.isSuccess)showTodoHistory()
                 updateTaskSyncUi()
-                val repeat=taskSyncAgain;taskSyncAgain=false
-                if(repeat && result.isSuccess && taskConflicts.isEmpty())syncTasks()
+                if(completed.repeat && result.isSuccess && taskConflicts.isEmpty())syncTasks()
             }
         }
     }
@@ -788,6 +826,7 @@ class MainActivity : Activity() {
         require(value.length <= 512 && value.none { it.isWhitespace() })
         if (value.isEmpty()) vault.delete("pat") else vault.write("pat", value)
         if (value != token) {
+            cancelTaskSync();taskConflicts=emptyList();taskSyncMessage=""
             txtPage?.close(); txtSource = null; bootApp.txtShelfCache.clear()
         }
         token = value; vaultError = false
